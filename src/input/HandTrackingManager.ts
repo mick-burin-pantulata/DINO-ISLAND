@@ -169,6 +169,7 @@ export class HandTrackingManager implements InputSource {
 
       frame = {
         time: now,
+        source: "camera",
         present: true,
         inZone: this.inZone(player),
         armsUp,

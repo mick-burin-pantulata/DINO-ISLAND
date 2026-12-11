@@ -126,8 +126,8 @@ html, body {
 @keyframes slide { from { transform: translateX(-28px); } to { transform: translateX(28px); } }
 .demo-m2 .arm-r { transform-origin: 128px 98px; animation: punch 0.9s ease-in-out infinite; }
 .demo-m2 .fist { transform-origin: 170px 70px; animation: fist 0.9s ease-in-out infinite; }
-@keyframes punch { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(18deg); } }
-@keyframes fist { 0%, 40% { r: 13; } 50%, 70% { r: 10; } }
+@keyframes punch { 0%, 30% { transform: rotate(-55deg); } 55%, 70% { transform: rotate(40deg); } 100% { transform: rotate(-55deg); } }
+@keyframes fist { 0%, 100% { r: 14; } }
 .demo-m3 .arm-l { transform-origin: 72px 98px; animation: altL 0.7s ease-in-out infinite alternate; }
 .demo-m3 .arm-r { transform-origin: 128px 98px; animation: altR 0.7s ease-in-out infinite alternate; }
 @keyframes altL { from { transform: rotate(35deg); } to { transform: rotate(-25deg); } }

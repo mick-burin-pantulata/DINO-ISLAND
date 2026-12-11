@@ -59,6 +59,7 @@ export class MouseKeyboardSource implements InputSource {
       : [{ x: this.mpx.x * k, y: this.mpx.y * k }, { x: this.alt, y: 0 }];
     return {
       time: now,
+      source: "mouse",
       present: this.present,
       inZone: this.present,
       armsUp: this.present && (this.down || this.armsHeld),

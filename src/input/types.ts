@@ -20,6 +20,8 @@ export interface DebugPoint { x: number; y: number; v?: number }
 
 export interface RawFrame {
   time: number;
+  /** แหล่ง input (ไม่ระบุ = บอท/อื่น ๆ) */
+  source?: "camera" | "mouse";
   /** ผู้เล่นที่ล็อกไว้ (หรือผู้เล่นที่จะถูกเลือก) มองเห็นอยู่ */
   present: boolean;
   /** ยืนอยู่ในโซนเล่น (ใช้ตอน Player Detection) */

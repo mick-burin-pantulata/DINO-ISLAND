@@ -67,7 +67,7 @@ export class UIManager {
     $("hint-text").innerHTML = m.hint.replace("ท่า 67", `<b style="background:#ffd23f;border-radius:999px;padding:0 .4em">ท่า 67</b>`);
     $("hint-icons").innerHTML =
       i === 0 ? ICONS.open + ICONS.open :
-      i === 1 ? ICONS.point + ICONS.arrow + ICONS.fist :
+      i === 1 ? ICONS.point + ICONS.arrow + ICONS.fist + ICONS.down :
       ICONS.open + ICONS.swap + ICONS.open;
   }
 
