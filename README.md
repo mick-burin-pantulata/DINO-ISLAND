@@ -76,6 +76,8 @@ google-chrome --kiosk --autoplay-policy=no-user-gesture-required --use-fake-ui-f
 
 ## ปรับความยาก
 
+อยากเปลี่ยนโมเดล ฉาก เอฟเฟกต์ เสียง หรือ UI ต้องแก้ไฟล์ไหน ดู [`docs/ROADMAP.md`](docs/ROADMAP.md)
+
 ค่าทั้งหมด (เวลา คะแนน ความเร็ว ความถี่ศัตรู Threshold ของท่าทาง ขนาดวัตถุ ฯลฯ) อยู่ในไฟล์เดียว: [`src/config.ts`](src/config.ts)
 ข้อความภาษาไทยและบทพากย์อยู่ใน `Texts` ในไฟล์เดียวกัน
 
