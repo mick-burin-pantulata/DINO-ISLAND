@@ -138,6 +138,10 @@ export class GameManager {
     if (this.missionIndex < 2) this.beginMission(this.missionIndex + 1);
     else {
       this.ui.showHud(false);
+      this.ui.showTutorial(null);
+      this.ui.gauge(null);
+      this.ui.altHands(null);
+      this.ui.freeze("off");
       this.set("result");
       this.result.enter(this.session);
     }
