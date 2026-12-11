@@ -24,6 +24,8 @@ export interface RawFrame {
   present: boolean;
   /** ยืนอยู่ในโซนเล่น (ใช้ตอน Player Detection) */
   inZone: boolean;
+  /** ยกแขนสองข้างขึ้นเหนือหัว (ท่าเริ่มเกม) */
+  armsUp: boolean;
   /** [มือซ้าย, มือขวา] ของผู้เล่น */
   hands: [RawHand, RawHand];
   /** (ข้อมือซ้าย.y - ข้อมือขวา.y) / ความกว้างไหล่  ค่าบวก = มือขวาสูงกว่า, null = ไม่รู้ */
@@ -55,6 +57,7 @@ export interface FistEvent { hand: 0 | 1; x: number; y: number }
 export interface GestureState {
   present: boolean;
   inZone: boolean;
+  armsUp: boolean;
   hands: [HandState, HandState];
   /** กำมือที่ยืนยันแล้วในเฟรมนี้ (ผ่าน 2 เฟรม + cooldown) */
   fistEvents: FistEvent[];

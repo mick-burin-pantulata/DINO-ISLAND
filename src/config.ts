@@ -146,6 +146,8 @@ export const Config = {
     },
     /** จับคู่มือจาก Hand Landmarker เข้ากับข้อมือของ Pose ถ้าห่างไม่เกินนี้ (normalized) */
     handToWristMaxDist: 0.12,
+    /** ท่าเริ่มเกม: ข้อมือทั้งสองข้างต้องสูงกว่าจมูกอย่างน้อยกี่เท่าของความกว้างไหล่ */
+    startPose: { wristAboveNose: 0.15 },
     /** โซนยืนเล่น: ศูนย์กลางลำตัวต้องอยู่ในช่วง x นี้ และสูงอย่างน้อย minBodyHeight */
     zone: { minX: 0.25, maxX: 0.75, minBodyHeight: 0.25 },
     /** ให้คะแนนผู้เล่นตามขนาดตัวและการอยู่ใกล้กลางจอ */
@@ -194,8 +196,10 @@ export type GameConfig = typeof Config;
 export const Texts = {
   title: "DINO ISLAND",
   subtitle: "Egg Adventure",
-  attractPrompt: "มายืนตรงกลางเพื่อเริ่มผจญภัย!",
-  detecting: "เจอแล้ว! ยืนนิ่ง ๆ นะ",
+  attractPrompt: "มายืนตรงกลาง แล้วยกแขนสองข้างขึ้นเหนือหัว!",
+  raiseArms: "ยกแขนสองข้างขึ้นเหนือหัวเลย!",
+  detecting: "เก่งมาก! ค้างไว้นะ",
+  mouseStartHint: "โหมดเมาส์: กดเมาส์ค้าง 2 วินาที = ยกแขน",
   paused: "กลับมายืนกลางจอนะ",
   missions: [
     {

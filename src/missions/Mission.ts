@@ -82,6 +82,7 @@ export function botState(o: {
   return {
     present: true,
     inZone: true,
+    armsUp: false,
     hands: [o.left ? hand(true, o.left.x, o.left.y) : hand(false), o.right ? hand(true, o.right.x, o.right.y, o.right.fist) : hand(false)],
     fistEvents: o.fist ? [{ hand: 1, x: o.fist.x, y: o.fist.y }] : [],
     beats: o.beat ? 1 : 0,
@@ -89,6 +90,6 @@ export function botState(o: {
     wristDiff: null,
     motion: o.frozen ? 0 : 1,
     frozen: !!o.frozen,
-    raw: { time: 0, present: true, inZone: true, hands: [{ visible: false, x: 0, y: 0, gesture: null }, { visible: false, x: 0, y: 0, gesture: null }], wristDiff: null, motionPoints: null },
+    raw: { time: 0, present: true, inZone: true, armsUp: false, hands: [{ visible: false, x: 0, y: 0, gesture: null }, { visible: false, x: 0, y: 0, gesture: null }], wristDiff: null, motionPoints: null },
   };
 }

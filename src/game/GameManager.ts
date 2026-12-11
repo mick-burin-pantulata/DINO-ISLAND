@@ -35,6 +35,7 @@ export class GameManager {
   private demoT = 0;
   private demoMission: Mission | null = null;
   private lastCount = -1;
+  private promptedArms = false;
 
   constructor(
     private scene: SceneManager,
@@ -79,6 +80,7 @@ export class GameManager {
     this.scene.cameraMode = "attract";
     this.set("attract");
     this.demoIdx = Math.floor(Math.random() * 3);
+    this.promptedArms = false;
     this.startDemo();
   }
 
@@ -241,16 +243,24 @@ export class GameManager {
     }
     const demoLabels = ["ตัวอย่าง: ภารกิจ 1 เก็บไข่", "ตัวอย่าง: ภารกิจ 2 ปกป้องรัง", "ตัวอย่าง: ภารกิจ 3 ฟักไข่"];
 
-    // Player Detection: ยืนในโซน 2 วินาที
-    if (inp.present && inp.inZone) {
+    // Player Detection: ยืนในโซน แล้วยกแขนสองข้างเหนือหัวค้างไว้ 2 วินาที
+    const label = demoLabels[this.demoIdx % 3];
+    const mouseHint = this.input.mode === "mouse" ? `\n(${Texts.mouseStartHint})` : "";
+    if (inp.present && inp.inZone && inp.armsUp) {
       if (this.state === "attract") { this.set("detect"); this.audio.play("detect"); }
       this.stateT += dt;
-      this.ui.attract(true, Texts.detecting, this.stateT / Config.flow.detectHoldSec, demoLabels[this.demoIdx % 3]);
+      this.ui.attract(true, Texts.detecting, this.stateT / Config.flow.detectHoldSec, label);
       if (this.stateT >= Config.flow.detectHoldSec) this.startGame();
     } else {
       if (this.state === "detect") this.set("attract");
-      const hint = this.input.mode === "mouse" ? "คลิก หรือกด P เพื่อจำลองผู้เล่น" : Texts.attractPrompt;
-      this.ui.attract(true, this.input.mode === "mouse" ? `${Texts.attractPrompt}\n(${hint})` : hint, 0, demoLabels[this.demoIdx % 3]);
+      // เห็นคนแล้วแต่ยังไม่ยกแขน → บอกให้ยกแขน
+      const prompt = inp.present && inp.inZone ? Texts.raiseArms : Texts.attractPrompt;
+      if (inp.present && inp.inZone && !this.promptedArms) {
+        this.promptedArms = true;
+        this.audio.voice("raise", Texts.raiseArms);
+      }
+      if (!inp.present) this.promptedArms = false;
+      this.ui.attract(true, prompt + mouseHint, 0, label);
     }
   }
 }

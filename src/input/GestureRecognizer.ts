@@ -102,6 +102,7 @@ export class GestureRecognizer {
     this.state = {
       present: raw.present,
       inZone: raw.inZone,
+      armsUp: raw.present && raw.armsUp,
       hands: [{ ...this.smooth[0] }, { ...this.smooth[1] }],
       fistEvents,
       beats,

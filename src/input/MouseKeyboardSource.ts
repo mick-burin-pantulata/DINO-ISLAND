@@ -5,6 +5,7 @@
  *  - Space / A / L = ท่า 67 (Space สลับมือสูง-ต่ำ, A = มือซ้ายขึ้น, L = มือขวาขึ้น)
  *  - กด F ค้าง = บังคับหยุดนิ่ง (Freeze)   (ปกติถ้าไม่ขยับเมาส์/ไม่กดปุ่ม ก็นับว่านิ่ง)
  *  - P = จำลองผู้เล่นเข้า/ออกจากกล้อง
+ *  - กดเมาส์ค้าง หรือกด U ค้าง = ยกแขนสองข้างเหนือหัว (ท่าเริ่มเกม)
  */
 import { Config } from "../config";
 import { emptyHand, type InputSource, type RawFrame } from "./types";
@@ -18,6 +19,7 @@ export class MouseKeyboardSource implements InputSource {
   private down = false;
   private alt: -1 | 0 | 1 = 0;
   private freezeHeld = false;
+  private armsHeld = false;
 
   constructor(target: HTMLElement) {
     target.addEventListener("pointermove", (e) => {
@@ -39,9 +41,11 @@ export class MouseKeyboardSource implements InputSource {
       else if (k === "l") this.alt = 1;
       else if (k === "f" && !e.shiftKey) this.freezeHeld = true;
       else if (k === "p") this.present = !this.present;
+      else if (k === "u") { this.armsHeld = true; this.present = true; }
     });
     window.addEventListener("keyup", (e) => {
       if (e.key.toLowerCase() === "f") this.freezeHeld = false;
+      if (e.key.toLowerCase() === "u") this.armsHeld = false;
     });
   }
 
@@ -57,6 +61,7 @@ export class MouseKeyboardSource implements InputSource {
       time: now,
       present: this.present,
       inZone: this.present,
+      armsUp: this.present && (this.down || this.armsHeld),
       hands: [left, right],
       wristDiff: this.alt * 0.5,
       motionPoints: this.present ? motionPoints : null,

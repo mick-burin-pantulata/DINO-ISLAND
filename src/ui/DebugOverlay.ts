@@ -100,7 +100,7 @@ export class DebugOverlay {
     this.text.textContent = [
       `FPS ${this.fps.toFixed(0)}   detect ${f(dbg?.detectFps, 0)}   input: ${this.input.mode}${this.input.cameraError ? " (camera error)" : ""}`,
       `state: ${gm.state}${gm.paused ? " [PAUSED]" : ""}  t=${gm.stateT.toFixed(1)}  mission=${gm.missionIndex + 1}  lost=${gm.lostT.toFixed(1)}s`,
-      `present=${s.present} inZone=${s.inZone}  trackingId=${dbg?.trackingId ?? "—"} people=${dbg?.people ?? "—"}`,
+      `present=${s.present} inZone=${s.inZone} armsUp=${s.armsUp}  camera=${this.input.tracking.status}${this.input.tracking.step ? `(${this.input.tracking.step})` : ""}  trackingId=${dbg?.trackingId ?? "—"} people=${dbg?.people ?? "—"}`,
       `L: ${s.hands[0].visible ? `${f(s.hands[0].x)},${f(s.hands[0].y)} ${s.raw.hands[0].gesture ?? "-"}` : "hidden"}`,
       `R: ${s.hands[1].visible ? `${f(s.hands[1].x)},${f(s.hands[1].y)} ${s.raw.hands[1].gesture ?? "-"}` : "hidden"}`,
       `wristDiff=${f(s.wristDiff)} (th ±${Config.input.alternate.threshold})  altSide=${s.altSide}  beats=${rec.totalBeats}`,

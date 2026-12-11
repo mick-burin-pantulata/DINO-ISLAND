@@ -33,23 +33,40 @@ export class HandTrackingManager implements InputSource {
 
   constructor(private camera: CameraManager) {}
 
+  /** ขั้นที่กำลังทำ (ใช้แสดงใน Debug / ข้อความ error) */
+  step = "";
+
   async start() {
+    if (this.status === "running") return;
     this.status = "loading";
+    this.error = null;
     const cfg = Config.input;
     try {
+      this.step = "camera";
       const video = await this.camera.start();
-      const wasmLocal = await exists(`${cfg.wasmPath}/vision_wasm_internal.js`);
-      const wasmPath = wasmLocal ? cfg.wasmPath : cfg.wasmFallback;
-      const handModel = (await exists(cfg.handModel)) ? cfg.handModel : undefined;
-      const poseModel = (await exists(cfg.poseModel)) ? cfg.poseModel : undefined;
-
-      this.body = new BodyInput({ maxPeople: 3, model: "lite", modelPath: poseModel, wasmPath, autoLoop: false, lostTimeoutMs: 1500 });
-      this.hands = new HandInput({ numHands: 4, wasmPath, modelPath: handModel, autoLoop: false, minDetectionConfidence: 0.4 });
-      await Promise.all([this.body.start(video), this.hands.start(video)]);
+      if (!this.body || !this.hands) {
+        this.step = "model-files";
+        const wasmLocal = await exists(`${cfg.wasmPath}/vision_wasm_internal.js`);
+        const wasmPath = wasmLocal ? cfg.wasmPath : cfg.wasmFallback;
+        const handModel = (await exists(cfg.handModel)) ? cfg.handModel : undefined;
+        const poseModel = (await exists(cfg.poseModel)) ? cfg.poseModel : undefined;
+        this.body = new BodyInput({ maxPeople: 3, model: "lite", modelPath: poseModel, wasmPath, autoLoop: false, lostTimeoutMs: 1500 });
+        this.hands = new HandInput({ numHands: 4, wasmPath, modelPath: handModel, autoLoop: false, minDetectionConfidence: 0.4 });
+        // โหลดโมเดลทีละตัว: ตัวโหลด WASM ของ MediaPipe ไม่ปลอดภัยถ้าเริ่มพร้อมกันสองงาน
+        this.step = "pose-model";
+        await this.body.load();
+        this.step = "hand-model";
+        await this.hands.load();
+      }
+      this.step = "start";
+      await this.body.start(video);
+      await this.hands.start(video);
       this.status = "running";
+      this.step = "";
     } catch (e) {
       this.status = "error";
       this.error = e;
+      this.camera.stop();
       throw e;
     }
   }
@@ -59,6 +76,8 @@ export class HandTrackingManager implements InputSource {
     this.hands?.stop();
     this.camera.stop();
     this.status = "idle";
+    this.lastFrame = null;
+    this.resetLock();
   }
 
   resetLock() {
@@ -87,7 +106,7 @@ export class HandTrackingManager implements InputSource {
   read(now: number): RawFrame {
     if (this.status !== "running") {
       return this.lastFrame ?? {
-        time: now, present: false, inZone: false, hands: [emptyHand(), emptyHand()],
+        time: now, present: false, inZone: false, armsUp: false, hands: [emptyHand(), emptyHand()],
         wristDiff: null, motionPoints: null, debug: { note: `camera ${this.status}` },
       };
     }
@@ -113,7 +132,7 @@ export class HandTrackingManager implements InputSource {
     let frame: RawFrame;
     if (!player) {
       frame = {
-        time: now, present: false, inZone: false, hands: [emptyHand(), emptyHand()],
+        time: now, present: false, inZone: false, armsUp: false, hands: [emptyHand(), emptyHand()],
         wristDiff: null, motionPoints: null,
         debug: { trackingId: this.lockedId, people: people.length, detectFps: this.body.fps, hands: handList.map((h) => h.landmarks) },
       };
@@ -142,11 +161,17 @@ export class HandTrackingManager implements InputSource {
       const wristDiff = lw.visibility > 0.4 && rw.visibility > 0.4 ? (lw.y - rw.y) / sw : null;
       const motionIdx = [POSE.LEFT_WRIST, POSE.RIGHT_WRIST, POSE.LEFT_ELBOW, POSE.RIGHT_ELBOW, POSE.LEFT_SHOULDER, POSE.RIGHT_SHOULDER];
       const motionPoints = motionIdx.map((i) => ({ x: (L[i].x * aspect) / sw, y: L[i].y / sw }));
+      // ท่าเริ่มเกม: ข้อมือทั้งสองข้างสูงกว่าจมูก (เหนือหัว)
+      const nose = L[POSE.NOSE];
+      const above = cfg.startPose.wristAboveNose * sw;
+      const up = (w: typeof lw) => w.visibility > 0.4 && w.y < nose.y - above;
+      const armsUp = nose.visibility > 0.4 && up(lw) && up(rw);
 
       frame = {
         time: now,
         present: true,
         inZone: this.inZone(player),
+        armsUp,
         hands: [left, right],
         wristDiff,
         motionPoints,

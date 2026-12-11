@@ -32,6 +32,7 @@ const debug = new DebugOverlay(input, game);
 const timeScale = Number(urlParams.get("speed") ?? 1) || 1;
 
 const DEV_HELP = `โหมดเมาส์/คีย์บอร์ด
+กดเมาส์ค้าง 2 วิ = ยกแขน (เริ่มเกม)
 เมาส์ = ตำแหน่งมือ   คลิก = กำมือ
 Space / A / L = ท่า 67 (สลับมือ)
 กด F ค้าง = หยุดนิ่ง   P = ผู้เล่นเข้า/ออก
@@ -48,7 +49,7 @@ window.addEventListener("keydown", (e) => {
   const k = e.key;
   if (k === Config.debug.toggleKey || k === "F2") { debug.toggle(); e.preventDefault(); }
   else if (k.toLowerCase() === "n") game.skip();
-  else if (k.toLowerCase() === "i") input.toggleMode().then(() => { refreshHelp(); ui.toast(input.mode === "camera" ? "ใช้กล้อง" : `ใช้เมาส์${input.cameraError ? ` (กล้อง: ${input.cameraError})` : ""}`); });
+  else if (k.toLowerCase() === "i") switchInput(input.mode === "camera" ? "mouse" : "camera");
   else if (k.toLowerCase() === "m") muteBtn.textContent = audio.toggleMute() ? "🔇" : "🔊";
   else if (k.toLowerCase() === "h") { helpHidden = !helpHidden; refreshHelp(); }
   else if (k === "F" && e.shiftKey) toggleFullscreen();
@@ -57,10 +58,28 @@ const muteBtn = document.getElementById("btn-mute")!;
 muteBtn.addEventListener("click", () => (muteBtn.textContent = audio.toggleMute() ? "🔇" : "🔊"));
 document.getElementById("btn-full")!.addEventListener("click", toggleFullscreen);
 
+// ----- สวิตช์เลือก กล้อง / เมาส์+คีย์บอร์ด -----
+const switchEl = document.getElementById("input-switch")!;
+const switchBtns = [...switchEl.querySelectorAll<HTMLButtonElement>("button")];
+function renderSwitch() {
+  switchBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === input.mode));
+}
+async function switchInput(mode: "camera" | "mouse") {
+  if (input.switching) return;
+  const wanted = mode;
+  if (wanted === "camera") ui.toast("กำลังเปิดกล้องและโหลดโมเดล…", 20);
+  await input.switchTo(wanted, game.state !== "attract" && game.state !== "detect");
+  if (wanted === "camera" && input.mode !== "camera") ui.toast(`${input.cameraError ?? "เปิดกล้องไม่ได้"} (ตอนนี้ใช้เมาส์แทน)`, 12);
+  else ui.toast(input.mode === "camera" ? "📷 ใช้กล้อง: ยืนกลางจอ แล้วยกแขนสองข้างเหนือหัว" : "🖱️ ใช้เมาส์/คีย์บอร์ด", 3);
+}
+switchBtns.forEach((b) => b.addEventListener("click", () => switchInput(b.dataset.mode as "camera" | "mouse")));
+input.events.on("mode", () => { renderSwitch(); refreshHelp(); });
+input.events.on("loading", (v) => switchEl.classList.toggle("loading", v));
+
 input.init().then(() => {
-  refreshHelp();
-  if (input.cameraError) ui.toast(`เปิดกล้องไม่ได้ ใช้เมาส์แทน: ${input.cameraError}`, 6);
+  if (input.cameraError) ui.toast(`${input.cameraError} (ตอนนี้ใช้เมาส์แทน กดปุ่ม 📷 กล้อง เพื่อลองใหม่)`, 12);
 });
+renderSwitch();
 refreshHelp();
 
 let last = performance.now();
