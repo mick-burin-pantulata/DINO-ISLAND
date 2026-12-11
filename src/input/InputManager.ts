@@ -95,6 +95,24 @@ export class InputManager {
     }
   }
 
+  /** เลือกกล้องตัวที่ต้องการ (ถ้ายังอยู่โหมดเมาส์จะสลับไปใช้กล้องด้วย) */
+  async selectCamera(deviceId: string, gameActive = false) {
+    if (this.mode !== "camera") {
+      await this.camera.selectDevice(deviceId);
+      await this.switchTo("camera", gameActive);
+      return;
+    }
+    try {
+      await this.camera.selectDevice(deviceId);
+      this.cameraError = null;
+      this.recognizer.reset();
+      if (gameActive) this.tracking.lockPlayer();
+    } catch (e) {
+      this.cameraError = cameraErrorText(e, "camera");
+    }
+    this.events.emit("mode", this.mode, this.cameraError);
+  }
+
   update(now: number): GestureState {
     this.state = this.recognizer.update(this.source.read(now));
     return this.state;

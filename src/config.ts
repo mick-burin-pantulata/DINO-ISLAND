@@ -152,7 +152,12 @@ export const Config = {
     zone: { minX: 0.25, maxX: 0.75, minBodyHeight: 0.25 },
     /** ให้คะแนนผู้เล่นตามขนาดตัวและการอยู่ใกล้กลางจอ */
     centerWeight: 1.5,
-    camera: { width: 1280, height: 720 },
+    camera: {
+      width: 1280,
+      height: 720,
+      /** เลือกกล้องอัตโนมัติจากชื่อ (เช่น "Logitech") ใช้กับเครื่องหน้างานที่เสียบกล้องหลายตัว เว้นว่าง = ใช้ตัวที่เลือกไว้ล่าสุด/ค่าเริ่มต้น */
+      preferLabel: "",
+    },
     /** โหลดโมเดลจากเครื่องก่อน ถ้าไม่มีค่อยโหลดจากอินเทอร์เน็ต */
     wasmPath: "./mediapipe/wasm",
     wasmFallback: "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm",
