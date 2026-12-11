@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>DINO ISLAND: Egg Adventure</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥚</text></svg>" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="ui">
+      <!-- HUD -->
+      <div id="hud" class="hidden">
+        <div id="brand">
+          <div class="logo"><span class="l1">DINO</span><span class="l2">ISLAND</span></div>
+          <div class="tagline">LET'S GROW<br />A LITTLE ADVENTURE</div>
+        </div>
+        <div id="mission-card" class="card">
+          <div class="mc-head">
+            <div class="mc-icon" id="mc-icon"></div>
+            <div>
+              <div class="mc-label" id="mc-label">MISSION 01</div>
+              <div class="mc-name" id="mc-name">เก็บไข่ให้ทัน</div>
+            </div>
+          </div>
+          <div class="timer">
+            <span class="clock">⏱</span><span id="timer-text">30s</span>
+            <div class="bar"><div id="timer-bar"></div></div>
+          </div>
+        </div>
+        <div id="stepper">
+          <div class="pill">LITTLE EXPLORER · ภารกิจ <b id="step-num">1</b> / 3</div>
+          <div class="dots"><i data-step="1">1</i><s></s><i data-step="2">2</i><s></s><i data-step="3">3</i></div>
+        </div>
+        <div id="score-card" class="card">
+          <div class="sc-label">คะแนนของคุณ</div>
+          <div class="sc-num" id="score">0</div>
+        </div>
+        <div id="egg-tray" class="card hidden">
+          <div class="et-label" id="egg-tray-label">ไข่ในตะกร้า</div>
+          <div class="et-eggs" id="egg-tray-eggs"></div>
+        </div>
+        <div id="hint" class="pill-lg"><span class="hint-icons" id="hint-icons"></span><span id="hint-text"></span></div>
+      </div>
+
+      <!-- Mission 3 -->
+      <div id="gauge" class="hidden"></div>
+      <div id="alt-hands" class="hidden">
+        <div class="hand-ico left" id="alt-left"></div>
+        <div class="hand-ico right" id="alt-right"></div>
+      </div>
+      <div id="freeze-vignette"></div>
+      <div id="freeze-banner" class="hidden"><span>หยุดนิ่ง!</span><div class="fz-meter"><div id="fz-fill"></div></div></div>
+
+      <!-- Tutorial -->
+      <div id="tutorial" class="hidden">
+        <div class="tut-card">
+          <div class="tut-title" id="tut-title"></div>
+          <div class="tut-stage" id="tut-stage"></div>
+          <div class="tut-text" id="tut-text"></div>
+          <div class="tut-progress"><div id="tut-bar"></div></div>
+        </div>
+      </div>
+
+      <div id="center-text" class="hidden"></div>
+      <div id="popups"></div>
+
+      <!-- Attract -->
+      <div id="attract">
+        <div class="big-logo"><span class="l1">DINO</span><span class="l2">ISLAND</span><div class="sub">Egg Adventure</div></div>
+        <div class="attract-bottom">
+          <div class="zone" id="zone">
+            <svg viewBox="0 0 120 120"><circle class="zone-bg" cx="60" cy="60" r="52" /><circle class="zone-fill" id="zone-fill" cx="60" cy="60" r="52" /></svg>
+            <div class="zone-kid arms-up"></div>
+          </div>
+          <div class="prompt" id="attract-prompt"></div>
+        </div>
+        <div class="demo-tag" id="demo-tag"></div>
+      </div>
+
+      <!-- Pause -->
+      <div id="pause" class="hidden">
+        <div class="pause-card">
+          <div class="zone-kid big"></div>
+          <div id="pause-text"></div>
+          <div class="pause-sub" id="pause-sub"></div>
+        </div>
+      </div>
+
+      <!-- Result -->
+      <div id="result" class="hidden">
+        <div class="res-title" id="res-title"></div>
+        <div class="res-stars"><i class="star" data-i="0"></i><i class="star" data-i="1"></i><i class="star" data-i="2"></i></div>
+        <div class="res-score"><span>คะแนนรวม</span><b id="res-score">0</b></div>
+        <div class="res-sub" id="res-sub"></div>
+        <div class="res-bar"><div id="res-bar"></div></div>
+      </div>
+
+      <!-- ปุ่มมุมขวาบน -->
+      <div id="corner-buttons">
+        <select id="camera-select" class="hidden" title="เลือกกล้อง (ปุ่ม C)"></select>
+        <div id="input-switch" title="เลือกวิธีควบคุม (ปุ่ม I)">
+          <button data-mode="camera"><span class="ico">📷</span><span class="lbl">กล้อง</span></button>
+          <button data-mode="mouse"><span class="ico">🖱️</span><span class="lbl">เมาส์</span></button>
+        </div>
+        <button id="btn-mute" title="เปิด/ปิดเสียง (M)">🔊</button>
+        <button id="btn-full" title="เต็มจอ (Shift+F)">⛶</button>
+      </div>
+      <div id="dev-help" class="hidden"></div>
+      <div id="toast" class="hidden"></div>
+    </div>
+    <canvas id="debug-canvas" class="hidden"></canvas>
+    <pre id="debug-text" class="hidden"></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
