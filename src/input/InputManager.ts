@@ -9,7 +9,7 @@ import { cameraErrorText } from "./cameraErrors";
 import { GestureRecognizer } from "./GestureRecognizer";
 import { HandTrackingManager } from "./HandTrackingManager";
 import { MouseKeyboardSource } from "./MouseKeyboardSource";
-import type { GestureState, InputSource } from "./types";
+import type { GestureState, HandNeed, InputSource } from "./types";
 
 export type InputMode = "camera" | "mouse";
 
@@ -116,6 +116,11 @@ export class InputManager {
   update(now: number): GestureState {
     this.state = this.recognizer.update(this.source.read(now));
     return this.state;
+  }
+
+  /** เกมต้องรู้ท่า กำ/แบ ของมือข้างไหน (null = ไม่ใช้ ตัวจับมือของกล้องจะพัก) */
+  needHandShape(hand: HandNeed) {
+    this.tracking.needHand = hand;
   }
 
   lockPlayer() {

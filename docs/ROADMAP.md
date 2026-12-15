@@ -2,7 +2,7 @@
 
 เอกสารนี้บอกว่าอยากแก้อะไร (โมเดล ฉากหลัง เอฟเฟกต์ เสียง UI ความยาก) ต้องไปที่ไฟล์ไหน และควรทำอะไรก่อนหลัง
 
-> **สถานะปัจจุบัน:** ทุกอย่างในเกม **สร้างด้วยโค้ด** ยังไม่มีไฟล์ asset จริง
+> **สถานะปัจจุบัน:** เกือบทุกอย่างในเกม **สร้างด้วยโค้ด** ไฟล์ asset จริงมี T-Rex ภารกิจ 3, ไดโนขโมย ภารกิจ 2 และภาพฉากหลัง
 > - โมเดล 3D = ประกอบจาก primitive ของ Three.js (ทรงกลม กล่อง ฯลฯ)
 > - เสียง SFX และเพลง = สังเคราะห์สดด้วย WebAudio
 > - เสียงพากย์ = Text-to-Speech ภาษาไทยของเบราว์เซอร์ (ชั่วคราว)
@@ -33,14 +33,15 @@
 | วัตถุ | ฟังก์ชัน / คลาสใน `CharacterManager.ts` | ใช้ที่ไหน |
 | --- | --- | --- |
 | ไดโนพระเอก (หมวก+ผ้าพันคอ) | `new Dino(DINO_STYLES.hero)` | ภารกิจ 1, 2, หน้าสรุปผล |
-| ไดโนขโมย (ม่วง ใส่หน้ากาก) | `new Dino(DINO_STYLES.thief)` | ภารกิจ 2 |
-| T-Rex | `new Dino(DINO_STYLES.trex)` | ภารกิจ 3 |
+| ไดโนขโมย (ส้ม ใส่หน้ากาก) | ไฟล์ `public/assets/models/thief.glb` ผ่าน `src/scene/ThiefModel.ts` (ขนาด/จุดถือไข่/จังหวะก้าว: `Config.visual.thief`) ถ้าโหลดไม่ได้ใช้ `new Dino(DINO_STYLES.thief)` | ภารกิจ 2 |
+| T-Rex | ไฟล์ `public/assets/models/trex.glb` ผ่าน `src/scene/TrexModel.ts` (ท่า/ขนาด: `Config.visual.trex`) ถ้าโหลดไม่ได้ใช้ `new Dino(DINO_STYLES.trex)` | ภารกิจ 3 |
 | ลูกไดโน 3 แบบ (ธรรมดา/ลาย/ทอง) | `DINO_STYLES.babyNormal / babySpotted / babyGold`, เลือกด้วย `babyStyleFor()` | ภารกิจ 3, หน้าสรุปผล |
-| ไข่ 3 เกรด | `eggGeometry()`, `eggMaterial()`, `createEgg()` | ภารกิจ 1, 2, 3 |
-| ไข่ฟัก (มีรอยร้าว) | `class HatchEgg` (`draw(progress)` วาดรอยร้าว) | ภารกิจ 3, หน้าสรุปผล |
-| ตะกร้า | `createBasket()` | ภารกิจ 1 |
-| รัง | `createNest()` | ภารกิจ 2, 3, หน้าสรุปผล |
+| ไข่ 3 เกรด | ภาพ `public/assets/textures/egg_{normal,spotted,gold}.png` หุ้มบนทรงไข่ 3D ผ่าน `eggGeometry()`, `eggMaterial()`, `createEgg()` (ที่อยู่ภาพ: `Config.visual.eggs`) ขาดภาพใดภาพหนึ่งใช้ไข่ที่วาดด้วยโค้ดทั้งหมด | ภารกิจ 1, 2, 3 |
+| ไข่ฟัก (มีรอยร้าว) | `class HatchEgg` (`draw(progress)` วาดรอยร้าวทับภาพไข่ใบเดียวกัน) | ภารกิจ 3, หน้าสรุปผล |
+| ตะกร้า | ภาพ `public/assets/textures/basket.png` ผ่าน `createBasket()` → `pictureBasket()` (ขนาด/แนวปากตะกร้า: `Config.visual.basket`) ถ้าโหลดไม่ได้หรือ `url: ""` ใช้ตะกร้า 3D `toyBasket()` | ภารกิจ 1 |
+| รัง | ภาพ `public/assets/textures/nest.png` ผ่าน `createNest()` (ขนาด/แนวขอบหน้า: `Config.visual.nest`) ถ้าโหลดไม่ได้หรือ `url: ""` ใช้รัง 3D เดิม · วางไข่ในรังด้วย `nestSpots()` | ภารกิจ 2, 3, หน้าสรุปผล |
 | ค้อน | `createHammer()` (ต้องมี `userData.pivot` ไว้หมุนตอนทุบ) | ภารกิจ 2 |
+| ตัวบอกเป้า (กรอบสี่เหลี่ยม 4 มุม) | `class AimMarker` (ความกว้างกรอบ: `Config.mission2.aim.frameWidth`) | ภารกิจ 2 |
 | ก้อนลาวา | `createLavaRock()` | ภารกิจ 1 |
 | ป้ายลอย (Zzz, !, ★) | `textSprite()` | ภารกิจ 2, 3 |
 
@@ -50,18 +51,22 @@
 **ขนาดบนจอ:** `Config.visual.dinoScreenRatio`, `eggScreenRatio` ใน `config.ts`
 
 ### เปลี่ยนเป็นโมเดลจริง (GLTF/GLB)
-1. วางไฟล์ `.glb` ที่ `public/assets/models/` (เช่น `dino_hero.glb`)
+1. วางไฟล์ `.glb` ที่ `public/assets/models/` (เช่น `dino_hero.glb`) ให้ย่อก่อน: ไม่เกิน ~30,000 faces, texture ไม่เกิน 2K, ไฟล์ไม่เกิน ~3 MB
 2. ใช้ `GLTFLoader` จาก `three/examples/jsm/loaders/GLTFLoader.js` (มากับแพ็กเกจ `three` อยู่แล้ว ไม่ต้องติดตั้งเพิ่ม)
 3. โหลดทุกไฟล์ล่วงหน้าก่อนเริ่มเกม ใส่ขั้น preload ใน `src/main.ts` ก่อนสร้าง `GameManager`
 4. **คง interface เดิมของ `Dino` ไว้:** `root`, `inner`, `head`, `carry` (จุดถือไข่), `walking`, `hop`, `worldHeight`, `setExpression()`, `update(dt)`
    ภารกิจต่าง ๆ จะได้ไม่ต้องแก้เลย ส่วน animation clip ให้เล่นผ่าน `THREE.AnimationMixer` ใน `update()`
-5. `createEgg` / `createBasket` / `createNest` / `createHammer` / `createLavaRock` ต้องคืนค่าเป็น `THREE.Group` ที่จุดศูนย์กลางอยู่ตำแหน่งเดิม (ฐานอยู่ที่ y=0)
+5. `createEgg` / `createBasket` / `createNest` / `createHammer` / `createLavaRock` ต้องคืนค่าเป็น `THREE.Group` ที่จุดศูนย์กลางอยู่ตำแหน่งเดิม (ฐานอยู่ที่ y=0) และตะกร้า/รังต้องมี `userData` ที่ด่านใช้วางไข่ (`catchY`, `bedY`, `topY`)
 
 ---
 
 ## 2. ฉากหลัง (เกาะ ท้องฟ้า แสง กล้อง)
 
 **ไฟล์หลัก: `src/scene/Environment.ts`**
+
+**ตอนนี้ใช้ภาพวาด** `public/assets/textures/bg_waterfall_valley.jpg` ฉายลงบนพื้น 3D (ตัวละครยืนบนหญ้าในภาพและมีเงาจริง)
+เปลี่ยนภาพ: วางไฟล์ในโฟลเดอร์เดียวกัน (16:9, กว้าง 1920 px ขึ้นไป) แล้วแก้ `url` และ `horizon` (ขอบไกลของพื้นหญ้าอยู่ที่เท่าไรของความสูงภาพ) ใน `Config.visual.background`
+ตั้ง `url: ""` = กลับไปใช้ฉาก 3D เดิมตามตารางนี้ (ใช้เป็นตัวสำรองเวลาโหลดภาพไม่ได้ด้วย)
 
 | ส่วนของฉาก | เมธอดใน `Environment.ts` |
 | --- | --- |
@@ -123,7 +128,7 @@
 | SFX (23 เสียง) | สังเคราะห์สดใน `play(s)` | รายชื่ออยู่ใน `type Sfx`, เสียงแต่ละตัวอยู่ใน `switch` ของ `play()` |
 | เสียงพากย์ | Text-to-Speech ไทย | ใส่ไฟล์ใน `VOICE_FILES` (มีแล้ว ใช้ไฟล์อัตโนมัติ) |
 | เพลงประกอบ | มาริมบ้า procedural | `updateMusic()` (bpm 112, ช่วงท้ายด่านเร่งเป็น 132) |
-| ความดัง / ภาษาพากย์ | | `Config.audio` ใน `config.ts` |
+| เปิด/ปิดเสียงทั้งเกม, ความดัง / ภาษาพากย์ | | `Config.audio` ใน `config.ts` (`enabled: false` = เริ่มแบบปิดเสียง) |
 | ปิดเสียง | | `toggleMute()` (ปุ่ม `M`) |
 
 **key ของเสียงพากย์** (ข้อความอยู่ใน `Texts` ของ `config.ts`):
@@ -178,10 +183,12 @@
 | อยากแก้ | ไฟล์ |
 | --- | --- |
 | ความไวท่าทาง (กำมือ ท่า 67 หยุดนิ่ง ระยะเอื้อมมือ) | `Config.input` ใน `config.ts` |
-| ความไวการทุบภารกิจ 2 / การเลือกมือ | `Config.mission2` (`smashDrop`, `smashWindowSec`, `switchMargin` ฯลฯ) |
+| ความไวการทุบภารกิจ 2 / การเลือกมือ / ระยะที่ขึ้นตัวบอกเป้า | `Config.mission2` (`smashDrop`, `smashWindowSec`, `switchMargin`, `aim` ฯลฯ) |
 | เลือกกล้อง / ความละเอียดกล้อง | `src/input/CameraManager.ts`, `Config.input.camera` |
 | ล็อกผู้เล่น / ท่ายกแขนเริ่มเกม / map มือเข้าจอ | `src/input/HandTrackingManager.ts` |
 | แปลงข้อมูลดิบเป็นท่าทาง | `src/input/GestureRecognizer.ts` |
+| ความนิ่ง / ความไวของมือบนจอ | `Config.input` (`handFollow`, `predictMs`, `holdMs`, `smoothing`) |
+| ความเร็วการจับท่าทาง (Web Worker, GPU/CPU, จำนวนคน, กรอบรอบมือ) | `Config.input.detect`, `src/input/DetectorWorker.ts`, `src/input/detector.worker.ts` |
 | สลับกล้อง ↔ เมาส์ | `src/input/InputManager.ts`, ปุ่มใน `src/main.ts` |
 | โหมดเมาส์/คีย์บอร์ด | `src/input/MouseKeyboardSource.ts` |
 | ข้อความ error กล้อง | `src/input/cameraErrors.ts` |
@@ -198,15 +205,17 @@
 
 ### เฟส 2: ตัวละครและวัตถุ (`CharacterManager.ts`)
 - [ ] ไดโนพระเอก → GLB พร้อม clip: idle, walk, jump, happy, surprised
-- [ ] ไดโนขโมย, T-Rex (ต้องมีท่า sleep / angry / roar)
+- [x] T-Rex (หลับ / คำราม / จ้องหาคนขยับ)
+- [x] ไดโนขโมย (เดิน / ขโมยไข่ / มึน)
 - [ ] ลูกไดโน 3 แบบ
-- [ ] ไข่ 3 เกรด, ไข่ฟัก (รอยร้าว 3–4 ระดับ), ตะกร้า, รัง, ค้อน, ก้อนลาวา
+- [x] ไข่ 3 เกรด, ตะกร้า, รัง (ใช้ภาพ PNG)
+- [ ] ไข่ฟัก (รอยร้าว 3–4 ระดับ), ค้อน, ก้อนลาวา
 - ทดสอบ: เล่นครบ 3 ด่านในโหมดเมาส์ แล้วเช็กว่าขนาดบนจอยังพอดี (ไข่/ไดโนต้องเห็นชัด ≥ 8% ของจอ)
 
 ### เฟส 3: ฉากหลัง (`Environment.ts`, `SceneManager.ts`)
 - [ ] เกาะ (GLB เดียว หรือแยกชิ้น) / ภาพท้องฟ้า
 - [ ] ปรับแสง เงา หมอก ให้เข้ากับโมเดลใหม่
-- ทดสอบ: FPS บนเครื่องหน้างาน (กด `` ` `` ดู) ถ้าช้าให้ปิด `Config.visual.shadows` หรือลด `pixelRatioMax`
+- ทดสอบ: FPS บนเครื่องหน้างาน (กด `` ` `` ดู) ถ้าช้า เกมจะลดความละเอียดแล้วปิดเงาเอง (`autoQualityFps`) และเช็กว่าเบราว์เซอร์ใช้การ์ดจอแยกอยู่ (Windows: Settings → Display → Graphics → Chrome → High performance)
 
 ### เฟส 4: เอฟเฟกต์ (`Particles.ts`, `style.css`)
 - [ ] texture particle จริง (ประกาย ดาว ควัน เปลือกไข่ คอนเฟตติ หัวใจ)
@@ -224,4 +233,5 @@
 ### เฟส 7: ทดสอบหน้างาน
 - [ ] ทดสอบกับเด็กจริง แล้วปรับ `config.ts` (`input.reachX`, `freeze.threshold`, `mission2.smashDrop` ฯลฯ)
 - [ ] `npm run build` แล้วเปิดแบบ Kiosk (ดู README)
-- [ ] ถ้าเครื่องช้า: ย้าย MediaPipe ไป Web Worker (`HandInput.ingest` / `BodyInput.ingest` รองรับแล้ว)
+- [x] ย้าย MediaPipe ไป Web Worker (`detector.worker.ts`) ภาพเกมไม่ต้องรอตัวตรวจจับแล้ว
+- [ ] ลองเล่นหน้ากล้องจริงบนเครื่องหน้างาน กด `` ` `` ดูว่าตัวตรวจจับขึ้น `worker` และได้ราว 15 ครั้ง/วิขึ้นไป

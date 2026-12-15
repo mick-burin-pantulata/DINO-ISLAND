@@ -6,19 +6,24 @@
  *  - จะสลับมือต้องยกอีกมือสูงกว่าชัดเจนค้างไว้ครู่หนึ่ง (Config.mission2.switchMargin / switchHoldSec)
  *  - กล้อง: ทุบ = กำมือ + ฟาดลงเร็ว (smashDrop ภายใน smashWindowSec) แล้วต้องยกขึ้น/แบมือก่อนทุบครั้งต่อไป
  *  - เมาส์/บอท: คลิก (กำมือ) = ทุบ
+ *  - ตัวบอกเป้า (Config.mission2.aim): ค้อนตามมือตลอด พออยู่เหนือหัวหรือทับตัวขโมย ขึ้นกรอบเหลืองที่ตัวนั้น และทุบแล้วโดนตัวนั้น
  */
 import * as THREE from "three";
 import { Config, type EggType } from "../config";
 import { Pool, clamp, damp, easeOutBack, lerp, rand } from "../core/utils";
 import { gradeOf } from "../game/GameSession";
 import type { GestureState } from "../input/types";
-import { createEgg, createHammer, createNest, Dino, DINO_STYLES, textSprite } from "../scene/CharacterManager";
+import { AimMarker, createEgg, createHammer, createNest, Dino, DINO_STYLES, nestSpots, setEgg, textSprite } from "../scene/CharacterManager";
+import { createThiefModel, ThiefModel } from "../scene/ThiefModel";
 import { Mission, botState, type GameContext } from "./Mission";
+
+/** มุมเอียงค้อนตอนถือเฉย ๆ (เรเดียน) */
+const HAMMER_REST = 0.5;
 
 type ThiefState = "walk" | "steal" | "flee" | "hit" | "confused";
 
 interface Thief {
-  dino: Dino;
+  dino: Dino | ThiefModel;
   state: ThiefState;
   side: -1 | 1;
   t: number;
@@ -30,6 +35,7 @@ interface Thief {
 export class Mission02Controller extends Mission {
   readonly index = 1;
   readonly duration = Config.mission2.durationSec;
+  get needsHandShape() { return this.active; }
 
   private nest = createNest(1.7);
   private hero = new Dino(DINO_STYLES.hero);
@@ -49,11 +55,24 @@ export class Mission02Controller extends Mission {
   private armed = true;
   private bottomY = 0;
   private lastSmashAt = -Infinity;
+  // --- ตัวบอกเป้า ---
+  /** ขโมยที่ค้อนอยู่เหนือหัวหรือทับตัวอยู่ (null = ไม่ได้เล็งตัวไหน) */
+  private target: Thief | null = null;
+  /** ตัวล่าสุดที่เล็ง และเวลาที่ยังเล็งอยู่ครั้งสุดท้าย (ดู aim.keepSec) */
+  private lastTarget: Thief | null = null;
+  private lastTargetAt = -Infinity;
+  private marker = new AimMarker();
+  /** ตัวที่เพิ่งทุบโดน ค้อนฟาดลงหัวตัวนี้แล้วกลับมาที่มือ */
+  private struck: Thief | null = null;
+  /** ตำแหน่งมือจับค้อน และมุมค้อน */
+  private grip = new THREE.Vector3();
+  private angle = 0;
   private eggs: { type: EggType; obj: THREE.Group }[] = [];
   private thieves: Pool<Thief>;
   private spawnT = 1.2;
   private lastSide: -1 | 1 = 1;
-  private L = { edge: 12, nestEdge: 2.4, scale: 2.4, width: 18, eggSize: 1 };
+  private L = { edge: 12, nestEdge: 2.4, scale: 2.4, thief: 2.4, width: 18, eggSize: 1 };
+  private tmpQ = new THREE.Quaternion();
   private demoCool = 0;
   private demoPos = { x: 0.5, y: 0.6 };
 
@@ -61,7 +80,7 @@ export class Mission02Controller extends Mission {
     super(ctx);
     this.thieves = new Pool<Thief>(
       () => {
-        const dino = new Dino(DINO_STYLES.thief);
+        const dino = createThiefModel() ?? new Dino(DINO_STYLES.thief);
         const stars = new THREE.Group();
         for (let i = 0; i < 3; i++) {
           const s = textSprite("★", "#ffd23f", "#8a5a00", 0.32);
@@ -82,7 +101,7 @@ export class Mission02Controller extends Mission {
       },
     ).prewarm(8);
     this.hammer.visible = false;
-    this.group.add(this.hammer);
+    this.group.add(this.hammer, this.marker.root);
     this.group.add(this.nest, this.hero.root);
   }
 
@@ -90,12 +109,14 @@ export class Mission02Controller extends Mission {
     const sc = this.ctx.scene;
     const width = sc.visibleWidth(0, 0.75);
     const scale = (Config.visual.dinoScreenRatio * width) / 0.9;
+    const thief = scale * Config.visual.thief.scale;
     const nestScale = (width * 0.16) / 3.4;
     this.L = {
       width,
       scale,
-      edge: width / 2 + scale * 0.8,
-      nestEdge: 1.7 * nestScale * 1.25 + scale * 0.35,
+      thief,
+      edge: width / 2 + thief * 0.8,
+      nestEdge: 1.7 * nestScale * 1.25 + thief * 0.35,
       eggSize: Math.max(1.05, (Config.visual.eggScreenRatio * width) / 0.78 * 0.62),
     };
     this.nest.scale.setScalar(nestScale);
@@ -104,9 +125,10 @@ export class Mission02Controller extends Mission {
   protected onEnter() {
     this.ctx.scene.snapGameCamera();
     this.layout();
-    this.nest.position.set(0, 0, 0.5);
+    this.nest.position.set(0, 0, Config.visual.nest.z);
     this.hero.root.scale.setScalar(this.L.scale * 0.95);
-    this.hero.root.position.set(0, 0, -2.6);
+    // ยืนหลังรัง ยกสูงให้หน้าพ้นกองไข่ (ขารังบังอยู่)
+    this.hero.root.position.set(0, Math.max(0, (this.nest.userData.topY as number) * this.nest.scale.y - 0.8), -2.6);
     this.hero.root.rotation.y = 0;
     this.hero.setExpression("normal");
     this.spawnT = 1.0;
@@ -121,29 +143,34 @@ export class Mission02Controller extends Mission {
     this.swing = 0;
     this.ready = 0;
     this.clock = 0;
+    this.target = this.lastTarget = this.struck = null;
+    this.marker.update(0, null);
     this.resetSmash();
   }
 
   protected onExit() {
     this.thieves.releaseAll();
     this.hammer.visible = false;
+    this.marker.update(0, null);
+    this.target = null;
     if (!this.demo) this.session.nestEggs = this.eggs.map((e) => e.type);
   }
 
   /** จัดไข่ในรังเป็นวง (และอัปเดตข้อมูลไข่ในรังของรอบนี้ทันที) */
   private arrangeEggs(instant = false) {
     if (!this.demo) this.session.nestEggs = this.eggs.map((e) => e.type);
-    const n = this.eggs.length;
-    const r = n <= 1 ? 0 : 0.55 * this.nest.scale.x * (n > 4 ? 1.1 : 0.9);
+    const spots = nestSpots(this.nest, this.eggs.length, this.L.eggSize);
     this.eggs.forEach((e, i) => {
-      const a = (i / Math.max(1, n)) * Math.PI * 2 + 0.3;
-      const target = new THREE.Vector3(Math.cos(a) * r, 0.45 * this.nest.scale.x, 0.5 + Math.sin(a) * r * 0.6);
-      e.obj.rotation.set(0, 0, Math.sin(a) * 0.2);
-      if (instant) e.obj.position.copy(target);
-      else {
-        const from = e.obj.position.clone();
-        this.ctx.anim.tween(0.4, (t) => e.obj.position.lerpVectors(from, target, t));
-      }
+      setEgg(e.obj, e.type, true);
+      e.obj.rotation.set(0, 0, 0);
+      const target = spots[i];
+      if (instant) { e.obj.position.copy(target); return; }
+      const from = e.obj.position.clone();
+      const arc = from.distanceTo(target) * 0.35; // ไข่ที่ได้คืนมาจากไกล ๆ โยนโค้งลงรัง
+      this.ctx.anim.tween(0.4, (t) => {
+        e.obj.position.lerpVectors(from, target, t);
+        e.obj.position.y += Math.sin(t * Math.PI) * arc;
+      });
     });
   }
 
@@ -157,9 +184,17 @@ export class Mission02Controller extends Mission {
     t.stars.visible = false;
     t.dino.setExpression("normal");
     t.dino.walking = 1;
-    t.dino.root.scale.setScalar(this.L.scale);
+    t.dino.root.scale.setScalar(this.L.thief);
     t.dino.root.position.set(side * this.L.edge, 0, rand(0.2, 1.4));
-    t.dino.root.rotation.set(0, -side * 1.1, 0);
+    t.dino.root.rotation.set(0, 0, 0);
+    if (t.dino instanceof ThiefModel) t.dino.enter(-side as -1 | 1);
+    else t.dino.root.rotation.y = -side * 1.1;
+  }
+
+  /** หันหลังกลับออกไปทางเดิม */
+  private turnBack(t: Thief) {
+    if (t.dino instanceof ThiefModel) t.dino.turnTo(t.side);
+    else t.dino.root.rotation.y = t.side * 1.1;
   }
 
   private get walkSpeed() {
@@ -169,17 +204,22 @@ export class Mission02Controller extends Mission {
   protected onUpdate(dt: number, input: GestureState, playing: boolean) {
     const c = Config.mission2;
     this.hero.update(dt);
-    this.eggs.forEach((e, i) => (e.obj.rotation.z = Math.sin(this.elapsed * 3 + i) * 0.08));
+    this.eggs.forEach((e, i) => (e.obj.children[0].rotation.z = (i % 2 ? 0.1 : -0.1) + Math.sin(this.elapsed * 3 + i) * 0.03));
 
     // ----- มือเดียว + ค้อน -----
     this.clock += dt;
     this.pickActiveHand(dt, input);
+    const hand = this.active === null ? null : input.hands[this.active];
+    if (this.swing <= 0.3) this.struck = null;
+    this.target = hand?.visible && !this.struck ? this.pickTarget(hand) : null;
+    if (this.target) { this.lastTarget = this.target; this.lastTargetAt = this.clock; }
     const camera = input.raw.source === "camera";
     if (this.active !== null) {
       if (camera) this.detectSmash(input, playing);
       else for (const ev of input.fistEvents) if (ev.hand === this.active) this.smash(ev.x, ev.y, ev.x, ev.y, playing);
     }
     this.updateHammer(dt, input, camera);
+    this.updateMarker(dt);
 
     // ----- ศัตรู -----
     if (playing) {
@@ -192,6 +232,8 @@ export class Mission02Controller extends Mission {
     let worried = false;
     for (const t of [...this.thieves.active]) {
       t.dino.update(dt);
+      // ไข่ที่ถืออยู่หันหน้าเข้ากล้องเสมอ (ภาพไข่มีเฉพาะด้านหน้า)
+      if (t.carrying) t.carrying.obj.quaternion.copy(t.dino.carry.getWorldQuaternion(this.tmpQ).invert());
       t.t += dt;
       const p = t.dino.root.position;
       if (t.state === "walk") {
@@ -202,7 +244,7 @@ export class Mission02Controller extends Mission {
       } else if (t.state === "steal") {
         if (t.t > 0.45) {
           t.state = "flee";
-          t.dino.root.rotation.y = t.side * 1.1;
+          this.turnBack(t);
           t.dino.walking = 1.3;
         }
       } else if (t.state === "flee" || t.state === "confused") {
@@ -212,6 +254,7 @@ export class Mission02Controller extends Mission {
           this.thieves.release(t);
         }
       } else if (t.state === "hit") {
+        if (t.t < c.hitPauseSec) continue;
         t.vel.y -= 22 * dt;
         p.addScaledVector(t.vel, dt);
         t.dino.root.rotation.z += t.side * 8 * dt;
@@ -270,7 +313,8 @@ export class Mission02Controller extends Mission {
     const { x, y } = raw;
     if (raw.gesture === "fist") { this.lastFistAt = this.clock; this.openFrames = 0; }
     else if (raw.gesture === "open") {
-      this.openFrames++;
+      // นับเฉพาะผลใหม่จากกล้อง ผลเดิมที่อ่านซ้ำหลายเฟรมภาพไม่นับ
+      if (input.raw.sample?.hands !== false) this.openFrames++;
       // แบมือชัด ๆ 2 เฟรม = ไม่ได้กำแล้ว (และพร้อมทุบครั้งใหม่)
       if (this.openFrames >= 2) { this.lastFistAt = -Infinity; this.armed = true; }
     }
@@ -297,28 +341,100 @@ export class Mission02Controller extends Mission {
     this.bottomY = y1;
     this.lastSmashAt = this.clock;
     this.hist = [];
-    if (playing) this.tryHit(x1, y1, x0, y0);
+    if (!playing) return;
+    // ตัวที่ขึ้นกรอบอยู่ (หรือเพิ่งหาย) ถ้าไม่มี ดูจุดที่มือฟาดลงจริง (กล้อง: ค้อนบนจอตามหลังมืออยู่เล็กน้อย)
+    const marked = this.clock - this.lastTargetAt <= Config.mission2.aim.keepSec ? this.lastTarget : null;
+    const t = marked && this.hittable(marked) ? marked : this.pickTarget({ x: x1, y: y1 });
+    if (t) this.hit(t);
+    else this.tryHit(x1, y1, x0, y0);
   }
 
+  /** ตีได้ไหม: ตัวที่โดนตีแล้ว / งง ๆ เดินกลับ / หนีไปมือเปล่า ตีไม่ได้ */
+  private hittable(t: Thief) {
+    if (t.state === "hit" || t.state === "confused") return false;
+    return t.state !== "flee" || (!!t.carrying && Config.mission2.canRecoverStolenEgg);
+  }
+
+  /** มือ (พิกัดจอ) → ตำแหน่งค้อนในฉาก */
+  private handPoint(h: { x: number; y: number }) {
+    return this.ctx.scene.screenToWorld(clamp(h.x, 0, 1), clamp(h.y, 0.05, 0.98), 2.5);
+  }
+
+  /** ขโมยที่หัวค้อนอยู่เหนือหัวหรือทับตัวอยู่ ตามที่เห็นบนจอ (ถ้าซ้อนกันหลายตัว เอาตัวที่ตรงที่สุด ตัวที่เล็งอยู่แล้วได้เปรียบ) */
+  private pickTarget(hand: { x: number; y: number }): Thief | null {
+    const a = Config.mission2.aim;
+    if (!a.enabled) return null;
+    const sc = this.ctx.scene;
+    const W = window.innerWidth, H = window.innerHeight;
+    const head = this.handPoint(hand);
+    const s = this.L.thief * 0.55, side = this.active === 0 ? -1 : 1;
+    head.x -= side * 0.3 * s * Math.sin(HAMMER_REST);
+    head.y += 0.3 * s * Math.cos(HAMMER_REST);
+    const hm = sc.worldToScreen(head);
+    let best: Thief | null = null, bestD = Infinity;
+    for (const t of this.thieves.active) {
+      if (!this.hittable(t)) continue;
+      const feet = sc.worldToScreen(t.dino.root.position);
+      const top = sc.worldToScreen(t.dino.root.position.clone().setY(t.dino.root.position.y + t.dino.worldHeight));
+      const tall = (feet.y - top.y) * H;
+      const stick = t === this.target ? a.stick : 1;
+      const off = (Math.abs(hm.x - (feet.x + top.x) / 2) * W) / tall / stick;
+      const up = ((feet.y - hm.y) * H) / tall; // 0 = เท้า, 1 = ยอดหัว
+      if (off > a.side || up < 0 || up > 1 + a.above * stick) continue;
+      if (off < bestD) { best = t; bestD = off; }
+    }
+    return best;
+  }
+
+  /** ค้อนตามมือตลอด ยกเว้นจังหวะทุบโดน หัวค้อนฟาดลงกลางหัวตัวที่โดนแล้วกลับมาที่มือ */
   private updateHammer(dt: number, input: GestureState, camera: boolean) {
     const hm = this.hammer;
     const h = this.active === null ? null : input.hands[this.active];
+    const appear = !hm.visible; // เพิ่งเห็นมือ → ค้อนขึ้นที่มือเลย ไม่ลอยมาจากที่เดิม
     hm.visible = !!h?.visible;
     if (!h || !h.visible) return;
-    const side = this.active === 0 ? -1 : 1;
-    const p = this.ctx.scene.screenToWorld(clamp(h.x, 0, 1), clamp(h.y, 0.05, 0.98), 2.5);
-    hm.position.x = damp(hm.position.x, p.x, 30, dt);
-    hm.position.y = damp(hm.position.y, p.y, 30, dt);
-    hm.position.z = p.z;
-    hm.scale.setScalar(this.L.scale * 0.55);
+    const s = this.L.thief * 0.55;
+    hm.scale.setScalar(s);
     // กำมือค้าง (และพร้อมทุบ) → ง้างค้อนขึ้น
     const holding = camera ? this.clock - this.lastFistAt <= Config.mission2.fistGraceSec && this.armed : h.fist;
     this.ready = damp(this.ready, holding ? 1 : 0, 14, dt);
     this.swing = Math.max(0, this.swing - dt * 4);
-    const k = this.swing;
+    const k = Math.sin(this.swing * Math.PI);
+    // ค้อนหมุนรอบมือจับเหมือนคนถือจริง มือจับอยู่ฝั่งเดียวกับมือที่ใช้
+    // (ระยะในโมเดล createHammer: มือจับ → หัวค้อน 1.2, มือจับ → จุดหมุน 0.9, หัวค้อนครึ่งหนึ่ง 0.45)
+    const side = this.active === 0 ? -1 : 1;
+    const to = this.handPoint(h);
+    to.x += side * 0.9 * s * Math.sin(HAMMER_REST);
+    to.y -= 0.9 * s * Math.cos(HAMMER_REST);
+    const t = this.struck;
+    if (t && t.t < Config.mission2.hitPauseSec) {
+      const ahead = t.dino instanceof ThiefModel ? Config.visual.thief.headForward : 0;
+      to.copy(t.dino.root.position);
+      to.x += this.facing(t) * ahead * t.dino.worldHeight + side * 1.2 * s;
+      to.y += t.dino.worldHeight + 0.45 * s;
+    }
+    if (appear) this.grip.copy(to);
+    this.grip.x = damp(this.grip.x, to.x, 30, dt);
+    this.grip.y = damp(this.grip.y, to.y, 30, dt);
+    this.grip.z = damp(this.grip.z, to.z, 30, dt);
+    this.angle = damp(this.angle, side * lerp(HAMMER_REST - this.ready * 0.4, Math.PI / 2, k), 25, dt);
     const pivot = hm.userData.pivot as THREE.Group;
-    pivot.rotation.z = side * (0.5 + this.ready * 0.45 - Math.sin(k * Math.PI) * 1.5);
     pivot.rotation.x = -0.2;
+    pivot.rotation.z = this.angle;
+    hm.position.set(this.grip.x - 0.9 * s * Math.sin(this.angle), this.grip.y + 0.9 * s * Math.cos(this.angle), this.grip.z);
+  }
+
+  /** ทิศที่ขโมยหันหน้า: 1 = ขวา, -1 = ซ้าย */
+  private facing(t: Thief): 1 | -1 {
+    return t.dino instanceof ThiefModel ? t.dino.facing : t.dino.root.rotation.y >= 0 ? 1 : -1;
+  }
+
+  /** ตัวบอกเป้า: กรอบสี่เหลี่ยมรอบขโมยที่ค้อนเล็งอยู่ */
+  private updateMarker(dt: number) {
+    const t = this.target;
+    const show = t !== null && this.hammer.visible && this.hittable(t);
+    const h = show ? t.dino.worldHeight : 0;
+    this.marker.update(dt, show ? { id: t, at: t.dino.root.position, w: h * Config.mission2.aim.frameWidth, h } : null);
   }
 
   /** ตรวจว่าทุบโดนขโมยตัวไหน (ระยะเผื่อ +30% ของขนาดตัว) ตลอดแนวที่ฟาดลง */
@@ -327,8 +443,7 @@ export class Mission02Controller extends Mission {
     const W = window.innerWidth, H = window.innerHeight;
     let best: Thief | null = null, bestD = Infinity;
     for (const t of this.thieves.active) {
-      if (t.state === "hit") continue;
-      if (t.state === "confused" || (t.state === "flee" && !(t.carrying && Config.mission2.canRecoverStolenEgg))) continue;
+      if (!this.hittable(t)) continue;
       const h = t.dino.worldHeight;
       const center = t.dino.root.position.clone().add(new THREE.Vector3(0, h * 0.5, 0));
       const s = sc.worldToScreen(center);
@@ -343,7 +458,12 @@ export class Mission02Controller extends Mission {
       this.ctx.particles.emit("puff", at, { count: 4, color: 0xffffff, speed: 2, up: 0.5, gravity: 0, life: 0.4, size: 0.6 });
       return;
     }
-    const t = best;
+    this.hit(best);
+  }
+
+  /** ทุบโดนขโมย t: กระเด็น + คะแนน (ถ้าถือไข่อยู่ ไข่กลับรัง) */
+  private hit(t: Thief) {
+    this.struck = t;
     const wasCarrying = t.carrying;
     t.state = "hit";
     t.t = 0;
@@ -378,7 +498,7 @@ export class Mission02Controller extends Mission {
       // ห้ามขโมยไข่ใบสุดท้าย: ขโมยงง ๆ แล้วเดินกลับ
       t.state = "confused";
       t.dino.setExpression("surprised");
-      t.dino.root.rotation.y = t.side * 1.1;
+      this.turnBack(t);
       this.ctx.ui.popup("?", this.ctx.scene.worldToScreen(t.dino.root.position.clone().add(new THREE.Vector3(0, t.dino.worldHeight + 0.4, 0))), "");
       return;
     }
@@ -391,11 +511,12 @@ export class Mission02Controller extends Mission {
     t.t = 0;
     t.dino.walking = 0;
     t.dino.setExpression("happy");
+    setEgg(egg.obj, egg.type);
     t.dino.carry.attach(egg.obj);
     const from = egg.obj.position.clone();
     this.ctx.anim.tween(0.35, (k) => {
       egg.obj.position.lerpVectors(from, new THREE.Vector3(0, -0.2, 0.1), k);
-      egg.obj.scale.setScalar((this.L.eggSize / this.L.scale) * (0.8 + easeOutBack(k) * 0.2));
+      egg.obj.scale.setScalar((this.L.eggSize / this.L.thief) * (0.8 + easeOutBack(k) * 0.2));
     });
     this.arrangeEggs();
     this.ctx.audio.play("steal");

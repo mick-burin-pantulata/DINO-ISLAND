@@ -1,14 +1,26 @@
 /**
  * GestureRecognizer — แปลง RawFrame จาก Source ใด ๆ ให้เป็นสถานะท่าทางที่เกมใช้
- *  - EMA smoothing ตำแหน่งมือ
- *  - Fist: ต้องเห็นติดกันอย่างน้อย N เฟรม + cooldown
+ *  - ตำแหน่งมือ: วิ่งตามค่าจากกล้องทุกเฟรมภาพ + เดาล่วงหน้าจากความเร็วระหว่างรอภาพกล้องถัดไป
+ *  - มือหลุดชั่วครู่ (holdMs) ถือว่ายังอยู่ที่เดิม
+ *  - Fist: ต้องเห็นติดกันอย่างน้อย N เฟรม (นับเฟรมกล้อง) + cooldown
  *  - Alternating Hands (ท่า 67): ใช้ wristDiff เทียบ threshold + cooldown
  *  - Freeze: ระยะเคลื่อนไหวของข้อมือ/ข้อศอก/ไหล่ ภายใน window
  */
 import { Config } from "../config";
+import { clamp, damp } from "../core/utils";
 import type { FistEvent, GestureState, HandState, RawFrame, Vec2 } from "./types";
 
+/** ตำแหน่งล่าสุดจากกล้องของมือหนึ่งข้าง และความเร็ว (สัดส่วนจอ/วินาที) */
+interface Track {
+  x: number; y: number; vx: number; vy: number;
+  /** เวลาของภาพกล้อง / เวลาที่ผลมาถึง / ระยะห่างเฉลี่ยระหว่างผล / เวลาที่เห็นมือล่าสุด (ms) */
+  t: number; arrivedAt: number; gap: number; seenAt: number;
+}
+const blankTrack = (): Track => ({ x: 0.5, y: 0.5, vx: 0, vy: 0, t: -Infinity, arrivedAt: 0, gap: 33, seenAt: -Infinity });
+
 export class GestureRecognizer {
+  private tracks: [Track, Track] = [blankTrack(), blankTrack()];
+  private lastTime = 0;
   private smooth: [HandState, HandState] = [this.blank(), this.blank()];
   private fistFrames = [0, 0];
   private fistLatched = [false, false];
@@ -27,30 +39,56 @@ export class GestureRecognizer {
 
   reset() {
     this.smooth = [this.blank(), this.blank()];
+    this.tracks = [blankTrack(), blankTrack()];
     this.fistFrames = [0, 0];
     this.fistLatched = [false, false];
     this.altSide = 0;
     this.history = [];
   }
 
+  /** รับตำแหน่งใหม่ ถ้ามาจากกล้อง (มีเวลาถ่ายภาพ t) จะคิดความเร็วไว้เดาล่วงหน้าด้วย */
+  private track(tr: Track, p: Vec2, now: number, t?: number) {
+    const gap = t === undefined ? 0 : t - tr.t;
+    if (gap > 0 && gap < 250) {
+      // เวลาถ่ายของกล้องแกว่งได้ ไม่ให้ช่วงที่สั้นผิดปกติทำให้ความเร็วพุ่ง
+      const perSec = 1000 / Math.max(gap, Config.input.minGapMs);
+      tr.vx += ((p.x - tr.x) * perSec - tr.vx) * 0.6;
+      tr.vy += ((p.y - tr.y) * perSec - tr.vy) * 0.6;
+      tr.gap += (gap - tr.gap) * 0.2;
+    } else tr.vx = tr.vy = 0;
+    tr.x = p.x; tr.y = p.y; tr.t = t ?? now; tr.arrivedAt = now;
+  }
+
   update(raw: RawFrame): GestureState {
     const cfg = Config.input;
     const now = raw.time;
-    const a = cfg.emaAlpha;
+    const dt = clamp((now - this.lastTime) / 1000, 0, 0.1);
+    this.lastTime = now;
+    const sample = raw.sample;
     const fistEvents: FistEvent[] = [];
 
     raw.hands.forEach((h, i) => {
       const s = this.smooth[i];
-      if (h.visible) {
-        if (!s.visible) { s.x = h.x; s.y = h.y; }
-        else { s.x += (h.x - s.x) * a; s.y += (h.y - s.y) * a; }
+      const tr = this.tracks[i];
+      if (h.visible && (!sample || sample.pose)) this.track(tr, h, now, sample?.t);
+      if (h.visible) tr.seenAt = now;
+      const visible = h.visible || now - tr.seenAt < cfg.holdMs;
+      // ไหลต่อด้วยความเร็วเดิมจนกว่าผลถัดไปจะมา (มือหลุดอยู่ → ค้างที่ตำแหน่งล่าสุด ไม่เดาต่อ)
+      const ahead = h.visible && sample && cfg.predictMs > 0
+        ? (cfg.leadMs + Math.min(now - tr.arrivedAt, tr.gap * 1.25, cfg.predictMs)) / 1000
+        : 0;
+      const x = tr.x + tr.vx * ahead, y = tr.y + tr.vy * ahead;
+      if (visible) {
+        s.x = s.visible ? damp(s.x, x, cfg.handFollow, dt) : tr.x;
+        s.y = s.visible ? damp(s.y, y, cfg.handFollow, dt) : tr.y;
       }
-      s.visible = h.visible;
+      s.visible = visible;
       s.open = h.visible && h.gesture === "open";
 
       // Fist: ต้องเห็นอย่างน้อย minFrames เฟรมติดกัน และพ้น cooldown
       const isFist = h.visible && h.gesture === "fist";
-      this.fistFrames[i] = isFist ? this.fistFrames[i] + 1 : 0;
+      if (!isFist) this.fistFrames[i] = 0;
+      else if (!sample || sample.hands) this.fistFrames[i]++;
       if (!isFist) this.fistLatched[i] = false;
       if (isFist && !this.fistLatched[i] && this.fistFrames[i] >= cfg.fist.minFrames &&
           now - this.lastFistAt[i] >= cfg.fist.cooldownMs) {

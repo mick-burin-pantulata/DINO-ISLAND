@@ -6,6 +6,8 @@ import { Config } from "../config";
 import { Emitter } from "../core/utils";
 
 export interface CameraInfo { deviceId: string; label: string }
+/** id เปลี่ยนเมื่อมีภาพใหม่, t = เวลาที่ถ่าย (ms ฐานเดียวกับ performance.now) */
+export interface CameraFrame { id: number; t: number }
 
 const STORE_KEY = "dino.cameraId";
 const STORE_LABEL = "dino.cameraLabel";
@@ -19,6 +21,7 @@ export class CameraManager {
   /** ชื่อกล้องที่เลือก (deviceId อาจเปลี่ยนเมื่อถอด-เสียบใหม่ จึงจำชื่อไว้ด้วย) */
   private wantedLabel: string | null = null;
   cameras: CameraInfo[] = [];
+  private shot: CameraFrame = { id: 0, t: 0 };
 
   constructor(container: HTMLElement) {
     this.video = document.createElement("video");
@@ -27,12 +30,33 @@ export class CameraManager {
     this.video.playsInline = true;
     this.video.autoplay = true;
     container.appendChild(this.video);
+    this.watchFrames();
     try {
       this.wanted = localStorage.getItem(STORE_KEY);
       this.wantedLabel = localStorage.getItem(STORE_LABEL);
     } catch { /* ignore */ }
     // เสียบ/ถอดกล้อง → อัปเดตรายการ
     navigator.mediaDevices?.addEventListener?.("devicechange", () => this.refreshDevices());
+  }
+
+  /** นับภาพใหม่จากกล้อง (video.currentTime ของกล้องสดเดินตลอด ใช้บอกไม่ได้ว่าเป็นภาพใหม่) */
+  private watchFrames() {
+    if (!("requestVideoFrameCallback" in this.video)) return;
+    const onFrame: VideoFrameRequestCallback = (now, meta) => {
+      // บางกล้องให้ captureTime คนละฐานเวลา ถ้าค่าไม่สมเหตุผลให้ใช้เวลาที่ภาพมาถึงแทน
+      const captured = meta.captureTime ?? now;
+      const t = captured <= now && now - captured < Config.input.detect.staleMs / 2 ? captured : now;
+      // เวลาถ่ายเดิม = ภาพเดิมที่ถูกแสดงซ้ำ ไม่ต้องตรวจอีก
+      if (Math.abs(t - this.shot.t) > 1) this.shot = { id: this.shot.id + 1, t };
+      this.video.requestVideoFrameCallback(onFrame);
+    };
+    this.video.requestVideoFrameCallback(onFrame);
+  }
+
+  /** ภาพล่าสุดจากกล้อง */
+  get latest(): CameraFrame {
+    if ("requestVideoFrameCallback" in this.video) return this.shot;
+    return { id: (this.video as HTMLVideoElement).currentTime, t: performance.now() };
   }
 
   get running() {
@@ -73,7 +97,7 @@ export class CameraManager {
 
   private async open(deviceId: string | null): Promise<MediaStream> {
     const c = Config.input.camera;
-    const base = { width: { ideal: c.width }, height: { ideal: c.height } };
+    const base = { width: { ideal: c.width }, height: { ideal: c.height }, frameRate: { ideal: c.fps } };
     try {
       return await navigator.mediaDevices.getUserMedia({
         audio: false,

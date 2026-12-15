@@ -98,7 +98,8 @@ export class Particles {
   constructor() {
     this.pool = new Pool<P>(
       () => {
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
+        // ใส่ map ตั้งแต่แรก จะได้สลับภาพทีหลังได้โดยไม่ต้องเตรียม shader ใหม่ทุกครั้งที่ปล่อย
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex("sparkle"), transparent: true, depthWrite: false }));
         sprite.visible = false;
         this.group.add(sprite);
         return { sprite, vel: new THREE.Vector3(), life: 0, max: 1, gravity: 0, size: 1, spin: 0, grow: 0 };
@@ -121,7 +122,6 @@ export class Particles {
       m.opacity = 1;
       m.rotation = rand(0, Math.PI * 2);
       m.blending = kind === "sparkle" ? THREE.AdditiveBlending : THREE.NormalBlending;
-      m.needsUpdate = true;
       const sp = o.speed ?? 3;
       const spread = o.spread ?? 0.2;
       p.sprite.position.set(pos.x + rand(-spread, spread), pos.y + rand(-spread, spread), pos.z + rand(-spread, spread));

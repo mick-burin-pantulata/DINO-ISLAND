@@ -16,6 +16,9 @@ export interface RawHand {
   gesture: HandGesture;
 }
 
+/** มือข้างที่ด่านต้องการรู้ท่า กำ/แบ (0 = ซ้าย, 1 = ขวา, null = ไม่ใช้) */
+export type HandNeed = 0 | 1 | null;
+
 export interface DebugPoint { x: number; y: number; v?: number }
 
 export interface RawFrame {
@@ -32,6 +35,17 @@ export interface RawFrame {
   hands: [RawHand, RawHand];
   /** (ข้อมือซ้าย.y - ข้อมือขวา.y) / ความกว้างไหล่  ค่าบวก = มือขวาสูงกว่า, null = ไม่รู้ */
   wristDiff: number | null;
+  /**
+   * ข้อมูลของภาพกล้องที่ใช้คำนวณเฟรมนี้ (เกมวาดภาพถี่กว่ากล้อง ค่าเดิมจึงถูกอ่านซ้ำหลายเฟรม)
+   * ไม่ระบุ (เมาส์/บอท) = ข้อมูลใหม่ทุกเฟรม
+   */
+  sample?: {
+    /** เวลาของภาพกล้อง (ms) */
+    t: number;
+    /** เฟรมนี้มีผลจับร่างกาย / ท่ามือ ชุดใหม่ */
+    pose: boolean;
+    hands: boolean;
+  };
   /** จุดสำหรับตรวจการหยุดนิ่ง (ข้อมือ ข้อศอก ไหล่) หน่วยความกว้างไหล่ */
   motionPoints: Vec2[] | null;
   /** ข้อมูลสำหรับ Debug Overlay */
@@ -41,13 +55,15 @@ export interface RawFrame {
     pose?: DebugPoint[];
     hands?: DebugPoint[][];
     detectFps?: number;
+    /** สรุปความเร็วตัวตรวจจับ (fps, ms ต่อภาพ, รันที่ไหน) */
+    detectors?: string;
     note?: string;
   };
 }
 
 export interface HandState {
   visible: boolean;
-  /** ตำแหน่งที่ผ่าน EMA แล้ว (normalized จอ) */
+  /** ตำแหน่งที่ทำให้เนียนแล้ว (normalized จอ) */
   x: number;
   y: number;
   open: boolean;

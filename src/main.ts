@@ -12,13 +12,18 @@ import { AudioManager } from "./core/AudioManager";
 import { urlParams } from "./core/utils";
 import { GameManager } from "./game/GameManager";
 import { InputManager } from "./input/InputManager";
+import { loadBackground } from "./scene/Environment";
 import { Particles } from "./scene/Particles";
+import { preloadPictures } from "./scene/pictures";
 import { SceneManager } from "./scene/SceneManager";
+import { preloadThief } from "./scene/ThiefModel";
+import { preloadTrex } from "./scene/TrexModel";
 import { DebugOverlay } from "./ui/DebugOverlay";
 import { UIManager } from "./ui/UIManager";
 
 const app = document.getElementById("app")!;
-const scene = new SceneManager(app);
+const [background] = await Promise.all([loadBackground(), preloadTrex(), preloadThief(), preloadPictures()]);
+const scene = new SceneManager(app, background);
 const particles = new Particles();
 scene.scene.add(particles.group);
 const ui = new UIManager();
@@ -37,7 +42,7 @@ const DEV_HELP = `โหมดเมาส์/คีย์บอร์ด
 Space / A / L = ท่า 67 (สลับมือ)
 กด F ค้าง = หยุดนิ่ง   P = ผู้เล่นเข้า/ออก
 N = ข้ามขั้น   \` = Debug   I = ใช้กล้อง   C = เปลี่ยนกล้อง   H = ซ่อน`;
-let helpHidden = false;
+let helpHidden = !Config.ui.mouseHelp;
 const refreshHelp = () => ui.devHelp(input.mode === "mouse" && !helpHidden ? DEV_HELP : null);
 
 function toggleFullscreen() {
@@ -60,6 +65,7 @@ window.addEventListener("keydown", (e) => {
   else if (k === "F" && e.shiftKey) toggleFullscreen();
 });
 const muteBtn = document.getElementById("btn-mute")!;
+muteBtn.textContent = audio.muted ? "🔇" : "🔊";
 muteBtn.addEventListener("click", () => (muteBtn.textContent = audio.toggleMute() ? "🔇" : "🔊"));
 document.getElementById("btn-full")!.addEventListener("click", toggleFullscreen);
 
@@ -119,7 +125,11 @@ renderSwitch();
 refreshHelp();
 
 let last = performance.now();
+let warmed = false;
 function frame(now: number) {
+  requestAnimationFrame(frame);
+  if (now - last < 1000 / Config.visual.maxFps - 1) return;
+  scene.autoQuality(now - last);
   const dt = Math.min(0.05, (now - last) / 1000) * timeScale;
   last = now;
   const state = input.update(now);
@@ -127,8 +137,9 @@ function frame(now: number) {
   particles.update(dt);
   scene.update(dt);
   scene.render();
+  // หลังภาพแรกขึ้นแล้วค่อยเตรียมของด่านอื่น หน้าแรกจะได้ไม่ต้องรอ
+  if (!warmed) { warmed = true; scene.prewarm([...game.missions, game.result].map((m) => m.group)); }
   debug.update(dt / timeScale);
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 

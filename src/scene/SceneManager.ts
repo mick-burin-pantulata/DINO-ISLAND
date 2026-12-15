@@ -25,7 +25,7 @@ export class SceneManager {
   private tmp = new THREE.Vector3();
   private time = 0;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, background: THREE.Texture | null = null) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, Config.visual.pixelRatioMax));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -47,7 +47,7 @@ export class SceneManager {
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.4);
     this.sun.position.set(-10, 22, 14);
     this.sun.castShadow = Config.visual.shadows;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(Config.visual.shadowMapSize);
     const s = this.sun.shadow.camera;
     s.left = -22; s.right = 22; s.top = 18; s.bottom = -14; s.near = 1; s.far = 70;
     this.sun.shadow.radius = 6;
@@ -58,8 +58,12 @@ export class SceneManager {
     fill.position.set(12, 8, 10);
     this.scene.add(fill);
 
-    this.env = new Environment(this.scene);
+    this.env = new Environment(this.scene, background);
     this.scene.add(this.world);
+    if (background) {
+      // ฉากภาพวาดมีเงาแค่พื้นที่เล่น บีบกรอบให้เงายังคมที่ความละเอียดต่ำ
+      s.left = -15; s.right = 15; s.top = 13; s.bottom = -9;
+    }
 
     window.addEventListener("resize", () => this.resize());
     this.resize();
@@ -72,7 +76,32 @@ export class SceneManager {
     // จอแคบ (แนวตั้ง) ให้ถอยกล้องออก เพื่อให้ฉากเล่นยังพอดี
     const narrow = Math.max(0, 1.6 - this.camera.aspect);
     this.gameCam.pos.set(0, 4.6 + narrow * 2, 16 + narrow * 9);
-    this.camera.updateProjectionMatrix();
+    this.shiftView(this.camera);
+    this.env.fitBackground(this.playCamera());
+  }
+
+  /** เลื่อนภาพลงทั้งจอโดยไม่เปลี่ยนมุมมอง (Config.visual.viewShift) */
+  private shiftView(cam: THREE.PerspectiveCamera) {
+    const w = window.innerWidth, h = window.innerHeight;
+    cam.setViewOffset(w, h, 0, -Config.visual.viewShift * h, w, h);
+  }
+
+  private slowT = 0;
+  private slowFrames = 0;
+
+  /** เครื่องช้า: ลดความละเอียดภาพก่อน ถ้ายังช้าอยู่ค่อยปิดเงา (เหลือเงากลมใต้ตัว) */
+  autoQuality(frameMs: number) {
+    const c = Config.visual;
+    if (frameMs > 500) { this.slowT = this.slowFrames = 0; return; } // เพิ่งสลับแท็บ / กำลังโหลด ไม่นับ
+    this.slowT += frameMs / 1000;
+    this.slowFrames++;
+    if (this.slowT < c.autoQualitySec) return;
+    const fps = this.slowFrames / this.slowT;
+    this.slowT = this.slowFrames = 0;
+    if (fps >= c.autoQualityFps) return;
+    const ratio = this.renderer.getPixelRatio();
+    if (ratio > 1) this.renderer.setPixelRatio(ratio > 1.5 ? 1.5 : 1);
+    else if (this.sun.castShadow) this.sun.castShadow = false;
   }
 
   addShake(amount: number) {
@@ -85,7 +114,13 @@ export class SceneManager {
 
     // กล้อง: Attract = ลอยวนช้า ๆ, Game = นิ่งพร้อมโยกเล็กน้อย
     let target: THREE.Vector3, look: THREE.Vector3;
-    if (this.cameraMode === "attract") {
+    if (this.cameraMode === "attract" && this.env.hasBackground) {
+      // ฉากเป็นภาพ: แกว่งแคบ ๆ รอบกล้องเล่น ไม่ให้เห็นขอบภาพ
+      const a = Math.sin(this.time * 0.25) * Config.visual.background.attractOrbit;
+      const g = this.gameCam.pos;
+      target = this.tmp.set(Math.sin(a) * g.z, g.y + Math.sin(this.time * 0.3) * 0.1, Math.cos(a) * g.z);
+      look = this.gameCam.look;
+    } else if (this.cameraMode === "attract") {
       const a = Math.sin(this.time * 0.12) * 0.35;
       target = this.tmp.set(Math.sin(a) * 17, 5.4 + Math.sin(this.time * 0.3) * 0.4, Math.cos(a) * 17.5);
       look = new THREE.Vector3(0, 3.2, 0);
@@ -125,6 +160,18 @@ export class SceneManager {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** เตรียม shader และ texture ของวัตถุทุกด่านไว้ก่อน ไม่ให้สะดุดตอนวัตถุโผล่ครั้งแรกกลางเกม */
+  prewarm(groups: THREE.Object3D[]) {
+    const added = groups.filter((g) => !g.parent);
+    this.world.add(...added);
+    this.renderer.compile(this.scene, this.camera);
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m?.map) this.renderer.initTexture(m.map);
+    });
+    this.world.remove(...added);
+  }
+
   /** แปลงพิกัดจอ normalized (0..1, y ลง) เป็นจุดบนระนาบ z = planeZ ของ "กล้องตอนเล่น" */
   screenToWorld(nx: number, ny: number, planeZ = 0, out = new THREE.Vector3()) {
     const cam = this.playCamera();
@@ -153,7 +200,7 @@ export class SceneManager {
     c.fov = this.camera.fov; c.aspect = this.camera.aspect; c.near = 0.1; c.far = 400;
     c.position.copy(this.gameCam.pos);
     c.lookAt(this.gameCam.look);
-    c.updateProjectionMatrix();
+    this.shiftView(c);
     c.updateMatrixWorld();
     return c;
   }

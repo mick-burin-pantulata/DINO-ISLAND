@@ -1,9 +1,12 @@
 /**
- * Environment — เกาะไดโนเสาร์แบบ 3D จริง สร้างจาก primitive (Step 1–2 ของแผน)
- * ป่า ต้นไม้ใหญ่ น้ำตก แม่น้ำ ภูเขาไฟ หน้าผา ก้อนหิน เมฆ
- * ภายหลังสามารถเปลี่ยนเป็นโมเดล GLTF จริงได้ที่ไฟล์นี้ไฟล์เดียว
+ * Environment — ฉากเกาะไดโนเสาร์ มี 2 แบบ
+ * 1) ภาพวาด (Config.visual.background): ฉายภาพจากกล้องเล่นลงบนพื้น 3D และฉากตั้งด้านหลัง
+ *    ตัวละครจึงยืนบนหญ้าในภาพและมีเงาตกจริง
+ * 2) ฉาก 3D จาก primitive (ใช้เมื่อไม่ได้ตั้งภาพ หรือโหลดภาพไม่ได้):
+ *    ป่า ต้นไม้ใหญ่ น้ำตก แม่น้ำ ภูเขาไฟ หน้าผา ก้อนหิน เมฆ
  */
 import * as THREE from "three";
+import { Config } from "../config";
 import { rand } from "../core/utils";
 import { canvasTexture, matte, shadowAll, toy } from "./materials";
 
@@ -22,17 +25,40 @@ const C = {
   volcano: 0xb79579,
 };
 
+/** โหลดภาพฉากหลังก่อนสร้าง SceneManager คืน null = ใช้ฉาก 3D เดิม */
+export async function loadBackground(): Promise<THREE.Texture | null> {
+  const { url } = Config.visual.background;
+  if (!url) return null;
+  try {
+    const tex = await new THREE.TextureLoader().loadAsync(url);
+    // เกินขอบภาพให้สะท้อนกลับ จะได้ไม่เห็นเป็นขอบตัด
+    tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
+    return tex;
+  } catch (e) {
+    console.warn("โหลดภาพฉากหลังไม่ได้ ใช้ฉาก 3D เดิมแทน", e);
+    return null;
+  }
+}
+
 export class Environment {
   readonly group = new THREE.Group();
   private clouds: THREE.Group[] = [];
-  private waterfallTex!: THREE.Texture;
+  private waterfallTex?: THREE.Texture;
   private smoke: THREE.Mesh[] = [];
   private leaves: THREE.Mesh[] = [];
   private swayers: { o: THREE.Object3D; phase: number; amp: number }[] = [];
   private pond!: THREE.Mesh;
 
-  constructor(scene: THREE.Scene) {
+  private backMat?: THREE.ShaderMaterial;
+  private backWall?: THREE.Mesh;
+
+  constructor(scene: THREE.Scene, private background: THREE.Texture | null = null) {
     scene.add(this.group);
+    if (background) {
+      this.paintedScene(background);
+      this.floatingLeaves();
+      return;
+    }
     this.sky(scene);
     this.ground();
     this.backdrop();
@@ -41,6 +67,44 @@ export class Environment {
     this.props();
     this.makeClouds();
     this.floatingLeaves();
+  }
+
+  get hasBackground() {
+    return !!this.background;
+  }
+
+  /** พื้น + ฉากตั้งที่ใช้ภาพเดียวกัน (ฉายจากกล้องเล่น) และแผ่นใสรับเงา */
+  private paintedScene(map: THREE.Texture) {
+    this.backMat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: map }, proj: { value: new THREE.Matrix4() }, fit: { value: new THREE.Vector2(1, 1) } },
+      vertexShader: `uniform mat4 proj; varying vec4 vP;
+        void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = proj * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      // แสดงสีตามภาพตรง ๆ ไม่ผ่าน tone mapping / แสงในฉาก
+      fragmentShader: `uniform sampler2D map; uniform vec2 fit; varying vec4 vP;
+        void main(){ gl_FragColor = vec4(texture2D(map, vP.xy / vP.w * 0.5 * fit + 0.5).rgb, 1.0); }`,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), this.backMat);
+    ground.rotation.x = -Math.PI / 2;
+    this.backWall = new THREE.Mesh(new THREE.PlaneGeometry(400, 200), this.backMat);
+    const b = Config.visual.background;
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), new THREE.ShadowMaterial({ color: b.shadowColor, opacity: b.shadowOpacity, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.01;
+    shadow.receiveShadow = true;
+    this.group.add(ground, this.backWall, shadow);
+  }
+
+  /** จัดภาพให้เต็มจอจากมุมกล้องเล่น และวางฉากตั้งไว้ตรงขอบไกลของพื้นหญ้าในภาพ (เรียกเมื่อขนาดจอเปลี่ยน) */
+  fitBackground(cam: THREE.PerspectiveCamera) {
+    if (!this.background || !this.backMat || !this.backWall) return;
+    const { horizon, overscan } = Config.visual.background;
+    const img = this.background.image as { width: number; height: number };
+    const k = cam.aspect / (img.width / img.height);
+    const fit = (this.backMat.uniforms.fit.value as THREE.Vector2).set(Math.min(1, k), Math.min(1, 1 / k)).divideScalar(overscan);
+    (this.backMat.uniforms.proj.value as THREE.Matrix4).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const ray = new THREE.Vector3(0, (1 - horizon * 2) / fit.y, 0.5).unproject(cam).sub(cam.position);
+    const far = ray.y < 0 ? cam.position.z - (ray.z / ray.y) * cam.position.y : -60;
+    this.backWall.position.set(0, 100, Math.max(-60, far));
   }
 
   private sky(scene: THREE.Scene) {
@@ -172,7 +236,7 @@ export class Environment {
 
   private waterfall() {
     // น้ำตกจากหน้าผาซ้าย ไหลลงสระ
-    this.waterfallTex = canvasTexture(64, 256, (g) => {
+    const tex = this.waterfallTex = canvasTexture(64, 256, (g) => {
       g.fillStyle = "#7fd6f0";
       g.fillRect(0, 0, 64, 256);
       for (let i = 0; i < 60; i++) {
@@ -180,10 +244,10 @@ export class Environment {
         g.fillRect(rand(0, 64), rand(0, 256), rand(2, 5), rand(18, 50));
       }
     });
-    this.waterfallTex.wrapS = this.waterfallTex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     const fall = new THREE.Mesh(
       new THREE.CylinderGeometry(1.6, 2.0, 6.4, 16, 1, true, -Math.PI / 3, (Math.PI * 2) / 3),
-      new THREE.MeshStandardMaterial({ map: this.waterfallTex, roughness: 0.2, transparent: true, opacity: 0.92, emissive: 0x3aa6c8, emissiveIntensity: 0.25 }),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.2, transparent: true, opacity: 0.92, emissive: 0x3aa6c8, emissiveIntensity: 0.25 }),
     );
     fall.position.set(-13.6, 3.2, -6.6);
     fall.rotation.y = Math.PI / 6;
@@ -353,7 +417,7 @@ export class Environment {
   }
 
   update(dt: number, t: number) {
-    this.waterfallTex.offset.y += dt * 0.9;
+    if (this.waterfallTex) this.waterfallTex.offset.y += dt * 0.9;
     for (const c of this.clouds) {
       c.position.x += c.userData.speed * dt;
       if (c.position.x > 75) c.position.x = -75;

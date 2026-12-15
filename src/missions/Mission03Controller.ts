@@ -5,10 +5,11 @@
  */
 import * as THREE from "three";
 import { Config, Texts, type EggType } from "../config";
-import { clamp, easeOutBack, easeOutCubic, rand, randInt } from "../core/utils";
+import { clamp, easeOutBack, easeOutCubic, lerp, rand, randInt } from "../core/utils";
 import { gradeOf } from "../game/GameSession";
 import type { GestureState } from "../input/types";
-import { babyStyleFor, createEgg, createNest, Dino, DINO_STYLES, HatchEgg, textSprite } from "../scene/CharacterManager";
+import { babyStyleFor, createEgg, createNest, Dino, DINO_STYLES, HatchEgg, nestSpots, setEgg, textSprite } from "../scene/CharacterManager";
+import { createTrexModel, TrexModel } from "../scene/TrexModel";
 import { Mission, botState, type GameContext } from "./Mission";
 
 type TrexPhase = "sleep" | "warn" | "awake";
@@ -18,15 +19,17 @@ export class Mission03Controller extends Mission {
   readonly duration = Config.mission3.durationSec;
 
   private nest = createNest(1.7);
-  private egg = new HatchEgg();
+  private egg = new HatchEgg().risesFromNest();
   private queue: EggType[] = [];
   private waiting: { type: EggType; obj: THREE.Group }[] = [];
   private current: EggType | null = null;
   private progress = 0;
   private need = 8;
+  private eggT = 0;
   private busy = 0;
   private babies: Dino[] = [];
-  private trex = new Dino(DINO_STYLES.trex);
+  private trex: Dino | TrexModel = createTrexModel() ?? new Dino(DINO_STYLES.trex);
+  private trexTop = new THREE.Vector3();
   private zzz: THREE.Sprite[] = [];
   private alert = textSprite("!", "#ff5a3c", "#ffffff", 1.2);
   private phase: TrexPhase = "sleep";
@@ -35,7 +38,7 @@ export class Mission03Controller extends Mission {
   private violated = false;
   private schedule: number[] = [];
   private lostFlash = 0;
-  private L = { eggY: 3, eggScale: 2.4, width: 18, babyScale: 1.2, trexScale: 3.2 };
+  private L = { eggY: 3, eggScale: 2.4, waitScale: 1.4, width: 18, babyScale: 1.2, trexScale: 3.2 };
   private demoBeatT = 0;
   private demoSide: -1 | 1 = 1;
 
@@ -53,10 +56,11 @@ export class Mission03Controller extends Mission {
     const sc = this.ctx.scene;
     const width = sc.visibleWidth(0, 0.6);
     const eggScale = Math.max(2.2, ((Config.visual.eggScreenRatio * 1.6) * width) / 0.78);
-    const center = sc.screenToWorld(0.5, 0.36);
+    const center = sc.screenToWorld(0.5, 0.31 + Config.visual.viewShift);
     this.L = {
       width,
       eggScale,
+      waitScale: eggScale * 0.36,
       eggY: center.y - eggScale * 0.5,
       babyScale: (Config.visual.dinoScreenRatio * width * 0.62) / 0.9,
       trexScale: (Config.visual.dinoScreenRatio * width * 1.55) / 0.9,
@@ -67,17 +71,18 @@ export class Mission03Controller extends Mission {
   protected onEnter() {
     this.ctx.scene.snapGameCamera();
     this.layout();
-    this.nest.position.set(0, 0, 0.5);
+    this.nest.position.set(0, 0, Config.visual.nest.z);
     const types: EggType[] = this.demo ? ["normal", "spotted", "gold"] : [...this.session.nestEggs];
     // ฟักไข่ธรรมดาก่อน ไข่ทองเป็นใบสุดท้าย
     this.queue = types.sort((a, b) => gradeOf(a) - gradeOf(b));
     this.waiting.forEach((w) => w.obj.removeFromParent());
+    const size = this.L.waitScale;
+    const spots = nestSpots(this.nest, this.queue.length, size).reverse(); // ใบที่จะฟักก่อนอยู่บนกอง
     this.waiting = this.queue.map((type, i) => {
-      const obj = createEgg(type, 0.95);
-      const n = this.queue.length;
-      const a = (i / Math.max(1, n)) * Math.PI * 2;
-      const r = 0.5 * this.nest.scale.x;
-      obj.position.set(Math.cos(a) * r, 0.45 * this.nest.scale.x, 0.5 + Math.sin(a) * r * 0.5);
+      const obj = createEgg(type, size);
+      setEgg(obj, type, true);
+      obj.children[0].rotation.z = i % 2 ? 0.1 : -0.1;
+      obj.position.copy(spots[i]);
       this.group.add(obj);
       return { type, obj };
     });
@@ -89,11 +94,12 @@ export class Mission03Controller extends Mission {
     this.busy = 0;
     this.nextEgg();
 
-    // T-Rex นอนหลับที่มุมขวา
+    // T-Rex นอนหลับทางขวา
+    const spot = this.trex instanceof TrexModel ? Config.visual.trex : { screenX: 0.8, z: -3.5, yaw: -0.6 };
     this.trex.root.scale.setScalar(this.L.trexScale);
-    const corner = this.ctx.scene.screenToWorld(0.8, 0.8, -3.5);
-    this.trex.root.position.set(corner.x, 0, -3.5);
-    this.trex.root.rotation.set(0, -0.6, 0);
+    const corner = this.ctx.scene.screenToWorld(spot.screenX, 0.8, spot.z);
+    this.trex.root.position.set(corner.x, 0, spot.z);
+    this.trex.root.rotation.set(0, spot.yaw, 0);
     this.setTrex("sleep");
     this.buildSchedule();
   }
@@ -139,11 +145,10 @@ export class Mission03Controller extends Mission {
     this.need = Config.mission3.beatsToHatch[type];
     this.egg.setType(type);
     this.egg.root.visible = true;
-    const s = this.L.eggScale;
-    this.egg.root.position.set(0, 0.6, 0.5);
+    const s = this.L.eggScale, from = w?.obj.position.clone() ?? new THREE.Vector3(0, 0.6, 0.5), small = this.L.waitScale;
     this.ctx.anim.tween(0.6, (k) => {
-      this.egg.root.position.y = 0.6 + (this.L.eggY - 0.6) * easeOutBack(k);
-      this.egg.root.scale.setScalar(s * (0.4 + 0.6 * easeOutCubic(k)));
+      this.egg.root.position.set(from.x * (1 - k), lerp(from.y, this.L.eggY, easeOutBack(k)), lerp(from.z, 0.5, k));
+      this.egg.root.scale.setScalar(lerp(small, s, easeOutCubic(k)));
     }, { tag: this });
     this.ctx.audio.play("pop", 0.8);
   }
@@ -170,7 +175,7 @@ export class Mission03Controller extends Mission {
     const tc = Config.mission3.trex;
     this.updateTrexVisual(dt);
     for (const b of this.babies) b.update(dt);
-    this.egg.root.rotation.y += dt * 0.6;
+    this.egg.root.rotation.y = Math.sin((this.eggT += dt) * 1.1) * 0.3; // ส่ายช้า ๆ ไม่หมุนรอบ (ภาพไข่มีเฉพาะด้านหน้า)
     this.lostFlash = Math.max(0, this.lostFlash - dt);
 
     // ----- T-Rex -----
@@ -271,21 +276,32 @@ export class Mission03Controller extends Mission {
     const d = this.trex;
     d.update(dt);
     const h = d.worldHeight;
+    if (d instanceof TrexModel) {
+      d.stirring = this.phase === "warn";
+      d.headTop(this.trexTop);
+      this.alert.position.copy(this.trexTop);
+    } else this.poseToyTrex(d, dt, h);
+    this.alert.scale.setScalar(1.6 + Math.sin(this.phaseT * 12) * 0.2);
+    (this.alert.material as THREE.SpriteMaterial).color.set(this.phase === "awake" ? 0xff3a2a : 0xffb020);
+    const t = performance.now() / 1000;
+    const zLow = d instanceof TrexModel ? 0 : h * 0.3;
+    this.zzz.forEach((z, i) => {
+      const p = (t * 0.45 + i / 3) % 1;
+      z.position.copy(this.trexTop).add(new THREE.Vector3(-0.2 + p * 0.8 + Math.sin(p * 6) * 0.2, p * 1.8 - zLow, 0.1));
+      z.scale.setScalar(0.5 + p * 0.6);
+      (z.material as THREE.SpriteMaterial).opacity = Math.sin(p * Math.PI);
+    });
+  }
+
+  /** ท่าของ T-Rex แบบ primitive (ใช้เมื่อโหลดไฟล์ GLB ไม่ได้) */
+  private poseToyTrex(d: Dino, dt: number, h: number) {
     const head = this.phase === "sleep" ? 0.55 : this.phase === "warn" ? 0.35 + Math.sin(this.phaseT * 30) * 0.06 : -0.1;
     d.head.rotation.x += (head - d.head.rotation.x) * Math.min(1, dt * 8);
     d.inner.rotation.x = this.phase === "sleep" ? 0.25 : 0;
     d.inner.position.y = this.phase === "sleep" ? -0.12 : 0;
     if (this.phase === "warn") d.root.position.x += Math.sin(this.phaseT * 50) * 0.01;
-    this.alert.position.copy(d.root.position).add(new THREE.Vector3(-0.4, h * 1.05, 0.5));
-    this.alert.scale.setScalar(1.6 + Math.sin(this.phaseT * 12) * 0.2);
-    (this.alert.material as THREE.SpriteMaterial).color.set(this.phase === "awake" ? 0xff3a2a : 0xffb020);
-    const t = performance.now() / 1000;
-    this.zzz.forEach((z, i) => {
-      const p = (t * 0.45 + i / 3) % 1;
-      z.position.copy(d.root.position).add(new THREE.Vector3(-0.6 + p * 0.8 + Math.sin(p * 6) * 0.2, h * 0.75 + p * 1.8, 0.6));
-      z.scale.setScalar(0.5 + p * 0.6);
-      (z.material as THREE.SpriteMaterial).opacity = Math.sin(p * Math.PI);
-    });
+    this.trexTop.copy(d.root.position).add(new THREE.Vector3(-0.4, h * 1.05, 0.5));
+    this.alert.position.copy(this.trexTop);
   }
 
   /** บอทสาธิต: สลับมือเป็นจังหวะ แล้วหยุดนิ่งเมื่อ T-Rex ตื่น */

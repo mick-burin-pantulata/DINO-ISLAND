@@ -1,7 +1,7 @@
 /**
  * UIManager — HUD และ UI Overlay (HTML/CSS) ปุ่มใหญ่ ทรงมน อ่านง่าย เหมาะกับเด็ก
  */
-import { Texts, type EggType } from "../config";
+import { Config, Texts, type EggType } from "../config";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -43,6 +43,12 @@ function silhouette(mission: number) {
 export class UIManager {
   private scoreEl = $("score");
   private shownScore = 0;
+
+  constructor() {
+    document.body.classList.toggle("no-footer", !Config.ui.footer);
+    // มาตรวัดพลัง/ไอคอนมือของภารกิจ 3 เลื่อนลงตามฉาก
+    document.documentElement.style.setProperty("--view-shift", `${Config.visual.viewShift * 100}%`);
+  }
 
   setState(state: string) {
     document.body.className = document.body.className.replace(/\bstate-\S+/g, "").trim();

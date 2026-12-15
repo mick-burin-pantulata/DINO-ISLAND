@@ -5,7 +5,7 @@ import * as THREE from "three";
 import type { AnimationManager } from "../core/AnimationManager";
 import type { AudioManager } from "../core/AudioManager";
 import type { GameSession } from "../game/GameSession";
-import type { GestureState, HandState } from "../input/types";
+import type { GestureState, HandNeed, HandState } from "../input/types";
 import type { Particles } from "../scene/Particles";
 import type { SceneManager } from "../scene/SceneManager";
 import type { UIManager } from "../ui/UIManager";
@@ -28,6 +28,8 @@ export abstract class Mission {
   elapsed = 0;
   abstract readonly index: number;
   abstract readonly duration: number;
+  /** มือข้างที่ต้องรู้ท่า กำ/แบ จากกล้องตอนนี้ — ด่านที่ใช้แค่ตำแหน่งแขนเป็น null จะได้ไม่เปลืองเครื่อง */
+  get needsHandShape(): HandNeed { return null; }
 
   constructor(protected ctx: GameContext) {}
 

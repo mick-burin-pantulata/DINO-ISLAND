@@ -68,6 +68,7 @@ export class GameManager {
     this.anim.clear();
     this.particles.clear();
     this.input.resetLock();
+    this.input.needHandShape(null);
     this.paused = false;
     this.ui.pause(false);
     this.ui.showHud(false);
@@ -231,6 +232,7 @@ export class GameManager {
         break;
       }
     }
+    this.input.needHandShape(this.state === "result" ? null : this.mission.needsHandShape);
     this.ui.setScore(this.session.score);
   }
 

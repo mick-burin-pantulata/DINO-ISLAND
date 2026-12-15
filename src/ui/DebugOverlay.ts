@@ -99,6 +99,7 @@ export class DebugOverlay {
     const rec = this.input.recognizer;
     this.text.textContent = [
       `FPS ${this.fps.toFixed(0)}   detect ${f(dbg?.detectFps, 0)}   input: ${this.input.mode}${this.input.cameraError ? " (camera error)" : ""}`,
+      dbg?.detectors ?? "",
       `state: ${gm.state}${gm.paused ? " [PAUSED]" : ""}  t=${gm.stateT.toFixed(1)}  mission=${gm.missionIndex + 1}  lost=${gm.lostT.toFixed(1)}s`,
       `present=${s.present} inZone=${s.inZone} armsUp=${s.armsUp}  camera=${this.input.tracking.status}${this.input.tracking.step ? `(${this.input.tracking.step})` : ""}  trackingId=${dbg?.trackingId ?? "—"} people=${dbg?.people ?? "—"}`,
       `L: ${s.hands[0].visible ? `${f(s.hands[0].x)},${f(s.hands[0].y)} ${s.raw.hands[0].gesture ?? "-"}` : "hidden"}`,

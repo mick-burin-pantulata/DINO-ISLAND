@@ -20,7 +20,7 @@ export class AudioManager {
   private musicTimer = 0;
   private musicStep = 0;
   private noiseBuf: AudioBuffer | null = null;
-  muted = false;
+  muted = !Config.audio.enabled;
 
   constructor() {
     const unlock = () => this.ensure();

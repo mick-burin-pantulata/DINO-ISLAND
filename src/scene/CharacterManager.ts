@@ -4,9 +4,10 @@
  * (Step 4 ของแผน: เปลี่ยนเป็นโมเดลจริงได้โดยแก้ไฟล์นี้)
  */
 import * as THREE from "three";
-import type { EggType } from "../config";
+import { Config, type EggType } from "../config";
 import { rand } from "../core/utils";
 import { blobShadow, canvasTexture, matte, shadowAll, toy, unlit } from "./materials";
+import { LAYER, pictureHolder, pictures, pileLayout } from "./pictures";
 
 export type Expression = "normal" | "happy" | "sleep" | "surprised" | "angry" | "dizzy";
 
@@ -337,28 +338,40 @@ export class Dino {
 // ไข่
 // ---------------------------------------------------------------------------
 
-/** รูปทรงไข่: ด้านบนเรียวกว่าด้านล่าง ขนาดสูง 1 หน่วย */
+/** รูปทรงไข่: ด้านบนเรียวกว่าด้านล่าง ขนาดสูง 1 หน่วย กว้าง EGG_WIDTH */
+export const EGG_WIDTH = 0.81;
 let eggGeo: THREE.BufferGeometry | null = null;
 export function eggGeometry() {
   if (eggGeo) return eggGeo;
   const pts: THREE.Vector2[] = [];
   for (let i = 0; i <= 32; i++) {
-    const t = i / 32;
-    const a = -Math.PI / 2 + t * Math.PI;
+    const a = -Math.PI / 2 + (i / 32) * Math.PI;
     const y = Math.sin(a);
-    const r = Math.cos(a) * (y > 0 ? 1 - 0.22 * y : 1);
-    pts.push(new THREE.Vector2(Math.max(0.0001, r * 0.39), y * 0.5));
+    pts.push(new THREE.Vector2(Math.max(0.0001, Math.cos(a) * (1 - 0.14 * y) * (EGG_WIDTH / 2)), y * 0.5));
   }
-  eggGeo = new THREE.LatheGeometry(pts, 32);
+  eggGeo = new THREE.LatheGeometry(pts, 40);
   eggGeo.computeVertexNormals();
+  if (pictures.eggs) {
+    // ฉายภาพจากด้านหน้าตรง ๆ ลงบนทรงไข่
+    const p = eggGeo.attributes.position, uv = eggGeo.attributes.uv;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) + 0.5, p.getY(i) + 0.5);
+  }
   return eggGeo;
 }
 
-const eggMatCache = new Map<EggType, THREE.Material>();
-export function eggMaterial(type: EggType): THREE.Material {
-  let m = eggMatCache.get(type);
+const eggMatCache = new Map<string, THREE.Material>();
+/** inside = ไข่ที่อยู่ในตะกร้า/รัง: วาดคั่นระหว่างชั้นหลังกับขอบหน้าของภาพ */
+function eggMaterial(type: EggType, inside = false): THREE.Material {
+  const key = type + (inside ? "-inside" : "");
+  let m = eggMatCache.get(key);
   if (m) return m;
-  if (type === "normal") {
+  if (inside) {
+    m = eggMaterial(type).clone();
+    m.transparent = true;
+    m.depthWrite = false;
+  } else if (pictures.eggs) {
+    m = new THREE.MeshBasicMaterial({ map: pictures.eggs[type], fog: false, toneMapped: false });
+  } else if (type === "normal") {
     m = new THREE.MeshPhysicalMaterial({ color: 0xfff3dc, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.3, sheen: 0.4 });
   } else if (type === "spotted") {
     const tex = canvasTexture(256, 128, (g) => {
@@ -375,19 +388,27 @@ export function eggMaterial(type: EggType): THREE.Material {
   } else {
     m = new THREE.MeshPhysicalMaterial({ color: 0xffc928, metalness: 0.75, roughness: 0.22, clearcoat: 1, emissive: 0xffa000, emissiveIntensity: 0.28 });
   }
-  eggMatCache.set(type, m);
+  eggMatCache.set(key, m);
   return m;
 }
 
 export function createEgg(type: EggType, size = 1) {
   const g = new THREE.Group();
-  const m = new THREE.Mesh(eggGeometry(), eggMaterial(type));
+  const m = new THREE.Mesh(eggGeometry());
   m.position.y = 0.5;
-  m.castShadow = true;
   g.add(m);
   g.scale.setScalar(size);
-  g.userData.type = type;
+  setEgg(g, type);
   return g;
+}
+
+/** เปลี่ยนเกรดไข่ และบอกว่าอยู่ในตะกร้า/รังหรือไม่ (อยู่ข้างใน = ขอบหน้าบังได้ และไม่ทอดเงาลงพื้น) */
+export function setEgg(egg: THREE.Object3D, type: EggType, inside = false) {
+  const m = egg.children[0] as THREE.Mesh;
+  m.material = eggMaterial(type, inside);
+  m.renderOrder = inside ? LAYER.egg : 0;
+  m.castShadow = !inside;
+  egg.userData.type = type;
 }
 
 /** ไข่สำหรับฟัก (Mission 3) มีรอยร้าวที่วาดเพิ่มได้ */
@@ -401,35 +422,53 @@ export class HatchEgg {
 
   constructor() {
     this.canvas.width = 512;
-    this.canvas.height = 256;
+    this.canvas.height = pictures.eggs ? 512 : 256;
     this.tex = new THREE.CanvasTexture(this.canvas);
     this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.mesh = new THREE.Mesh(eggGeometry(), new THREE.MeshPhysicalMaterial({ map: this.tex, roughness: 0.32, clearcoat: 0.8 }));
+    this.mesh = new THREE.Mesh(eggGeometry(), pictures.eggs
+      ? new THREE.MeshBasicMaterial({ map: this.tex, fog: false, toneMapped: false })
+      : new THREE.MeshPhysicalMaterial({ map: this.tex, roughness: 0.32, clearcoat: 0.8 }));
     this.mesh.position.y = 0.5;
     this.mesh.castShadow = true;
     this.root.add(this.mesh);
   }
 
+  /** ไข่ลอยขึ้นมาจากในรัง: ให้ขอบหน้าของรังบังได้ */
+  risesFromNest() {
+    const m = this.mesh.material as THREE.Material;
+    m.transparent = true;
+    m.depthWrite = false;
+    this.mesh.renderOrder = LAYER.egg;
+    return this;
+  }
+
   setType(type: EggType) {
     this.type = type;
     this.cracks = [];
-    // สร้างเส้นรอยร้าวไว้ล่วงหน้า แล้วค่อยเผยทีละเส้น
+    // สร้างเส้นรอยร้าวไว้ล่วงหน้า แล้วค่อยเผยทีละเส้น: เส้นแรกอยู่กลางไข่ เส้นต่อไปแตกแขนงจากเส้นเดิม
+    const h = this.canvas.height, mid = this.canvas.width / 2;
+    const inside = (x: number, y: number) => Math.hypot((x - mid) / (mid * 0.66), (y - h * 0.52) / (h * 0.38)) < 1;
     for (let i = 0; i < 14; i++) {
-      const x0 = rand(30, 482), y0 = rand(70, 150);
-      const pts = [{ x: x0, y: y0 }];
-      let x = x0, y = y0;
-      const n = 4 + Math.floor(Math.random() * 3);
+      const from = i ? this.cracks[Math.floor(rand(0, i))] : null;
+      let { x, y } = from ? from[Math.floor(rand(1, from.length))] : { x: mid - 70, y: h * 0.42 };
+      let dir = i ? rand(0, Math.PI * 2) : 0.25;
+      if (!inside(x + Math.cos(dir) * 90, y + Math.sin(dir) * 90)) dir = Math.atan2(h * 0.5 - y, mid - x) + rand(-0.7, 0.7);
+      const pts = [{ x, y }];
+      const n = i ? 3 + Math.floor(Math.random() * 2) : 5;
       for (let k = 0; k < n; k++) {
-        x += rand(14, 28) * (k % 2 ? 1 : -1) * (Math.random() < 0.5 ? 1 : -1);
-        y += rand(-18, 18);
+        const a = dir + (k % 2 ? 0.75 : -0.75) + rand(-0.2, 0.2), d = rand(22, 38);
+        x += Math.cos(a) * d;
+        y += Math.sin(a) * d;
         pts.push({ x, y });
       }
       this.cracks.push(pts);
     }
-    const m = this.mesh.material as THREE.MeshPhysicalMaterial;
-    m.metalness = type === "gold" ? 0.55 : 0;
-    m.roughness = type === "gold" ? 0.25 : 0.32;
-    m.emissive.set(type === "gold" ? 0x7a4a00 : 0x000000);
+    const m = this.mesh.material;
+    if (m instanceof THREE.MeshPhysicalMaterial) {
+      m.metalness = type === "gold" ? 0.55 : 0;
+      m.roughness = type === "gold" ? 0.25 : 0.32;
+      m.emissive.set(type === "gold" ? 0x7a4a00 : 0x000000);
+    }
     this.draw(0);
   }
 
@@ -437,6 +476,25 @@ export class HatchEgg {
   draw(progress: number) {
     const g = this.canvas.getContext("2d")!;
     const t = this.type;
+    if (pictures.eggs) g.drawImage(pictures.eggs[t].image as CanvasImageSource, 0, 0, 512, 512);
+    else this.paintShell(g, t);
+    const shown = Math.floor(progress * this.cracks.length + 0.001);
+    g.lineCap = g.lineJoin = "round";
+    // เส้นสว่างเยื้องลงล่าง + เส้นเข้ม = รอยร้าวดูลึกลงไปในเปลือก
+    for (const [color, width, off] of [["rgba(255,255,255,0.55)", 8, 4], [t === "gold" ? "#6b3a00" : "#5a3d2b", 6, 0]] as const) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      for (const c of this.cracks.slice(0, shown)) {
+        g.beginPath();
+        for (const p of c) g.lineTo(p.x + off / 2, p.y + off);
+        g.stroke();
+      }
+    }
+    this.tex.needsUpdate = true;
+  }
+
+  /** เปลือกไข่แบบ 3D (ใช้เมื่อไม่มีภาพไข่) */
+  private paintShell(g: CanvasRenderingContext2D, t: EggType) {
     g.fillStyle = t === "gold" ? "#ffcc33" : t === "spotted" ? "#e9f6dc" : "#fff3dc";
     g.fillRect(0, 0, 512, 256);
     if (t === "spotted") {
@@ -455,18 +513,6 @@ export class HatchEgg {
       g.fillStyle = grd;
       g.fillRect(0, 0, 512, 256);
     }
-    const shown = Math.floor(progress * this.cracks.length + 0.001);
-    g.strokeStyle = t === "gold" ? "#6b3a00" : "#5a3d2b";
-    g.lineWidth = 7;
-    g.lineCap = g.lineJoin = "round";
-    for (let i = 0; i < shown; i++) {
-      const c = this.cracks[i];
-      g.beginPath();
-      g.moveTo(c[0].x, c[0].y);
-      for (const p of c) g.lineTo(p.x, p.y);
-      g.stroke();
-    }
-    this.tex.needsUpdate = true;
   }
 }
 
@@ -506,8 +552,29 @@ function wicker() {
   return wickerTex;
 }
 
+/**
+ * ตะกร้า (ฐานอยู่ที่ y=0) ไม่มีเงา
+ * userData: mats = วัสดุที่เปลี่ยนสีตอนไหม้, catchY = ความสูงที่ไข่ตกถึงแล้วนับว่ารับได้, bedY = ก้นไข่แถวหน้าที่กองข้างใน
+ */
 export function createBasket() {
   const g = new THREE.Group();
+  if (pictures.basket) pictureBasket(g, pictures.basket);
+  else toyBasket(g);
+  return g;
+}
+
+function pictureBasket(g: THREE.Group, map: THREE.Texture) {
+  const { width, mouth } = Config.visual.basket;
+  const lip = Array.from({ length: 33 }, (_, i): [number, number] => {
+    const a = (i / 32) * Math.PI;
+    return [mouth.x - mouth.rx * Math.cos(a), mouth.y + mouth.ry * Math.sin(a)];
+  });
+  const { mats, lipY } = pictureHolder(g, map, width, lip, true);
+  g.userData = { mats, catchY: lipY - 0.08, bedY: lipY - 0.2 };
+}
+
+/** ตะกร้า 3D ที่สร้างด้วยโค้ด */
+function toyBasket(g: THREE.Group) {
   const pts = [
     new THREE.Vector2(0.0, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0.62, 0.12),
     new THREE.Vector2(0.72, 0.45), new THREE.Vector2(0.8, 0.75),
@@ -530,18 +597,23 @@ export function createBasket() {
     glove.position.set(side * 0.88, 0.72, 0.1);
     g.add(glove);
   }
-  // ไข่ในตะกร้า (โชว์ตามจำนวนที่เก็บได้)
-  const inside = new THREE.Group();
-  inside.name = "inside";
-  inside.position.y = 0.45;
-  g.add(inside);
-  shadowAll(g, true, false);
-  g.userData.mat = mat;
-  return g;
+  g.userData = { mats: [mat], catchY: 0.7, bedY: 0.45 };
 }
 
+/** รัง (ฐานอยู่ที่ y=0) · userData: bedY = ก้นไข่แถวหน้า, topY = ขอบบนสุดของรัง (ก่อน scale) */
 export function createNest(radius = 1.6) {
   const g = new THREE.Group();
+  if (pictures.nest) {
+    const { width, lip, bed } = Config.visual.nest;
+    const { height } = pictureHolder(g, pictures.nest, width * radius, lip, false);
+    const shadow = blobShadow(radius * 1.35);
+    shadow.scale.y = 0.4;
+    shadow.renderOrder = LAYER.back - 0.5;
+    g.add(shadow);
+    g.userData = { bedY: (1 - bed) * height, topY: height * 0.85 };
+    return g;
+  }
+  g.userData = { bedY: 0.45, topY: 0.45 };
   const strawA = toy(0xc8924e, { rough: 0.9, clearcoat: 0 }), strawB = toy(0xe0b46e, { rough: 0.9, clearcoat: 0 });
   const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, radius * 0.32, 14, 40), strawA);
   ring.rotation.x = Math.PI / 2;
@@ -561,6 +633,12 @@ export function createNest(radius = 1.6) {
   }
   shadowAll(g);
   return g;
+}
+
+/** ตำแหน่งในฉากของไข่ n ใบที่กองอยู่ในรัง (size = ขนาดไข่) ใบท้าย ๆ อยู่บนกอง */
+export function nestSpots(nest: THREE.Object3D, n: number, size: number): THREE.Vector3[] {
+  const y = nest.position.y + (nest.userData.bedY as number) * nest.scale.y;
+  return pileLayout(n).map(({ x, row }) => new THREE.Vector3(nest.position.x + x * size * EGG_WIDTH * 0.85, y + row * size * 0.24, nest.position.z - row * 0.15));
 }
 
 export function createHammer() {
@@ -583,6 +661,60 @@ export function createHammer() {
   g.userData.pivot = pivot;
   shadowAll(g, true, false);
   return g;
+}
+
+/** เส้นสีเหลืองเรืองแสงนุ่ม ๆ บนพื้นใส (วาดสองรอบให้แสงชัดพอบนฉากสว่าง) */
+function glowTexture(width: number, path: (g: CanvasRenderingContext2D) => void) {
+  return canvasTexture(256, 256, (g) => {
+    g.strokeStyle = "#ffd84d";
+    g.lineWidth = width;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    g.shadowColor = "rgba(255, 150, 0, 0.9)";
+    g.shadowBlur = 14;
+    for (let i = 0; i < 2; i++) { g.beginPath(); path(g); g.stroke(); }
+  });
+}
+
+/** ตัวบอกว่าค้อนกำลังเล็งตัวไหน (ภารกิจ 2): กรอบสี่เหลี่ยม 4 มุมรอบตัวขโมย */
+export class AimMarker {
+  readonly root = new THREE.Group();
+  private corners: THREE.Sprite[] = [];
+  private of: object | null = null;
+  private pop = 0;
+  private t = 0;
+
+  constructor() {
+    // ภาพเดียวเป็นมุมซ้ายบน แล้วหมุนเป็นมุมขวาบน ขวาล่าง ซ้ายล่าง
+    const map = glowTexture(34, (g) => { g.moveTo(48, 176); g.lineTo(48, 100); g.quadraticCurveTo(48, 48, 100, 48); g.lineTo(176, 48); });
+    for (let i = 0; i < 4; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, rotation: (-i * Math.PI) / 2, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+      s.center.set(48 / 256, 1 - 48 / 256);
+      s.renderOrder = 10;
+      this.corners.push(s);
+      this.root.add(s);
+    }
+    this.root.visible = false;
+  }
+
+  /** target: id = ตัวที่เล็ง (เปลี่ยนตัว = เด้งเข้าใหม่), at = ตำแหน่งเท้า, w/h = ขนาดกรอบในโลก 3D · null = ซ่อน */
+  update(dt: number, target: { id: object; at: THREE.Vector3; w: number; h: number } | null) {
+    this.root.visible = !!target;
+    if (!target) { this.of = null; return; }
+    if (target.id !== this.of) { this.of = target.id; this.pop = 1; }
+    this.pop = Math.max(0, this.pop - dt * 5);
+    this.t += dt;
+    const { w, h } = target;
+    this.root.position.copy(target.at);
+    // กางออกแล้วหดเข้าตอนเปลี่ยนตัว จากนั้นหายใจเบา ๆ
+    const m = h * (0.03 + 0.015 * Math.sin(this.t * 5) + this.pop * this.pop * 0.35);
+    const x = w / 2 + m;
+    this.corners.forEach((s, i) => {
+      const right = i === 1 || i === 2, top = i < 2;
+      s.position.set(right ? x : -x, top ? h + m : -m * 0.5, 0);
+      s.scale.setScalar(h * 0.4);
+    });
+  }
 }
 
 export function createLavaRock() {

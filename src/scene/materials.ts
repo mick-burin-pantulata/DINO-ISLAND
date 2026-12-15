@@ -15,8 +15,6 @@ export function toy(color: number, opts: { rough?: number; clearcoat?: number; e
       metalness: opts.metal ?? 0,
       clearcoat: opts.clearcoat ?? 0.55,
       clearcoatRoughness: 0.35,
-      sheen: 0.3,
-      sheenColor: new THREE.Color(0xffffff),
       emissive: opts.emissive ?? 0x000000,
     });
     cache.set(key, m);
