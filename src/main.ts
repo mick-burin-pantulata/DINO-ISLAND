@@ -13,16 +13,19 @@ import { urlParams } from "./core/utils";
 import { GameManager } from "./game/GameManager";
 import { InputManager } from "./input/InputManager";
 import { loadBackground } from "./scene/Environment";
+import { preloadHero } from "./scene/HeroModel";
 import { Particles } from "./scene/Particles";
 import { preloadPictures } from "./scene/pictures";
 import { SceneManager } from "./scene/SceneManager";
 import { preloadThief } from "./scene/ThiefModel";
 import { preloadTrex } from "./scene/TrexModel";
 import { DebugOverlay } from "./ui/DebugOverlay";
+import { loading } from "./ui/LoadingScreen";
 import { UIManager } from "./ui/UIManager";
 
 const app = document.getElementById("app")!;
-const [background] = await Promise.all([loadBackground(), preloadTrex(), preloadThief(), preloadPictures()]);
+loading.trackAssets();
+const [background] = await Promise.all([loadBackground(), preloadHero(), preloadTrex(), preloadThief(), preloadPictures()]);
 const scene = new SceneManager(app, background);
 const particles = new Particles();
 scene.scene.add(particles.group);
@@ -125,7 +128,7 @@ renderSwitch();
 refreshHelp();
 
 let last = performance.now();
-let warmed = false;
+let frames = 0;
 function frame(now: number) {
   requestAnimationFrame(frame);
   if (now - last < 1000 / Config.visual.maxFps - 1) return;
@@ -137,8 +140,11 @@ function frame(now: number) {
   particles.update(dt);
   scene.update(dt);
   scene.render();
-  // หลังภาพแรกขึ้นแล้วค่อยเตรียมของด่านอื่น หน้าแรกจะได้ไม่ต้องรอ
-  if (!warmed) { warmed = true; scene.prewarm([...game.missions, game.result].map((m) => m.group)); }
+  // ภาพแรก: เตรียมของทุกด่านให้เสร็จใต้หน้าโหลด · ภาพถัดมา: เปิดให้เห็นเกม
+  if (frames < 2) {
+    if (frames++ === 0) scene.prewarm([...game.missions, game.result].map((m) => m.group));
+    else loading.done();
+  }
   debug.update(dt / timeScale);
 }
 requestAnimationFrame(frame);

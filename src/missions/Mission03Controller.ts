@@ -1,14 +1,16 @@
 /**
  * Mission 03 — Hatch a Friend
- * ท่า 67: หงายมือสองข้างแล้วสลับสูง-ต่ำ เพื่อสร้างพลังฟักไข่ทีละใบ
+ * ท่า 67: หงายมือสองข้างแล้วสลับสูง-ต่ำ เพื่อสร้างพลังฟักไข่ทีละใบ ไข่แตกแล้วใบต่อไปขึ้นมารับจังหวะต่อทันที
+ * ลูกไดโนที่ฟักแล้วมีออร่าตามสีไข่และพันธุ์ (babyAura.ts)
  * T-Rex จะตื่นเป็นระยะ ต้องหยุดนิ่ง
  */
 import * as THREE from "three";
 import { Config, Texts, type EggType } from "../config";
 import { clamp, easeOutBack, easeOutCubic, lerp, rand, randInt } from "../core/utils";
-import { gradeOf } from "../game/GameSession";
+import { gradeOf, type Hatchling } from "../game/GameSession";
 import type { GestureState } from "../input/types";
-import { babyStyleFor, createEgg, createNest, Dino, DINO_STYLES, HatchEgg, nestSpots, setEgg, textSprite } from "../scene/CharacterManager";
+import { BabyPicture, createBaby, createHatchling, createShellCap, drawBabies, showOff, type Baby } from "../scene/BabyModel";
+import { createEgg, createNest, Dino, DINO_STYLES, HatchEgg, nestSpots, setEgg, textSprite } from "../scene/CharacterManager";
 import { createTrexModel, TrexModel } from "../scene/TrexModel";
 import { Mission, botState, type GameContext } from "./Mission";
 
@@ -20,14 +22,20 @@ export class Mission03Controller extends Mission {
 
   private nest = createNest(1.7);
   private egg = new HatchEgg().risesFromNest();
-  private queue: EggType[] = [];
-  private waiting: { type: EggType; obj: THREE.Group }[] = [];
-  private current: EggType | null = null;
+  private queue: Hatchling[] = [];
+  private waiting: THREE.Group[] = [];
+  private current: Hatchling | null = null;
   private progress = 0;
   private need = 8;
   private eggT = 0;
-  private busy = 0;
-  private babies: Dino[] = [];
+  /** ไข่กำลังลอยจากรังขึ้นกลางจอ (0..1) และเริ่มจากตรงไหน */
+  private rise = 1;
+  private riseFrom = new THREE.Vector3();
+  /** ไข่โยกตามจังหวะ 67 ล่าสุด (0..1) */
+  private wiggle = 1;
+  private babies: Baby[] = [];
+  /** ลูกไดโนในเปลือกและฝาเปลือกที่กำลังโชว์ (มีได้หลายตัวพร้อมกัน) */
+  private hatchFx = new THREE.Group();
   private trex: Dino | TrexModel = createTrexModel() ?? new Dino(DINO_STYLES.trex);
   private trexTop = new THREE.Vector3();
   private zzz: THREE.Sprite[] = [];
@@ -44,7 +52,7 @@ export class Mission03Controller extends Mission {
 
   constructor(ctx: GameContext) {
     super(ctx);
-    this.group.add(this.nest, this.egg.root, this.trex.root, this.alert);
+    this.group.add(this.nest, this.egg.root, this.hatchFx, this.trex.root, this.alert);
     for (let i = 0; i < 3; i++) {
       const z = textSprite("Z", "#ffffff", "#5a7ab8", 0.7);
       this.zzz.push(z);
@@ -73,25 +81,25 @@ export class Mission03Controller extends Mission {
     this.layout();
     this.nest.position.set(0, 0, Config.visual.nest.z);
     const types: EggType[] = this.demo ? ["normal", "spotted", "gold"] : [...this.session.nestEggs];
-    // ฟักไข่ธรรมดาก่อน ไข่ทองเป็นใบสุดท้าย
-    this.queue = types.sort((a, b) => gradeOf(a) - gradeOf(b));
-    this.waiting.forEach((w) => w.obj.removeFromParent());
+    // ฟักไข่ธรรมดาก่อน ไข่ทองเป็นใบสุดท้าย · พันธุ์ข้างในเลือกไว้ตั้งแต่ต้นด่าน รอยร้าวจะได้ตรงกับเปลือกตอนแตก
+    this.queue = drawBabies(types.sort((a, b) => gradeOf(a) - gradeOf(b)));
+    this.waiting.forEach((obj) => obj.removeFromParent());
     const size = this.L.waitScale;
     const spots = nestSpots(this.nest, this.queue.length, size).reverse(); // ใบที่จะฟักก่อนอยู่บนกอง
-    this.waiting = this.queue.map((type, i) => {
-      const obj = createEgg(type, size);
-      setEgg(obj, type, true);
+    this.waiting = this.queue.map(({ egg }, i) => {
+      const obj = createEgg(egg, size);
+      setEgg(obj, egg, true);
       obj.children[0].rotation.z = i % 2 ? 0.1 : -0.1;
       obj.position.copy(spots[i]);
       this.group.add(obj);
-      return { type, obj };
+      return obj;
     });
     this.babies.forEach((b) => b.root.removeFromParent());
     this.babies = [];
+    this.hatchFx.clear();
     if (!this.demo) { this.session.hatched = []; this.session.unhatched = []; }
     this.current = null;
     this.egg.root.visible = false;
-    this.busy = 0;
     this.nextEgg();
 
     // T-Rex นอนหลับทางขวา
@@ -129,28 +137,36 @@ export class Mission03Controller extends Mission {
   }
 
   private nextEgg() {
-    const type = this.queue.shift();
-    if (!type) {
+    const next = this.queue.shift();
+    if (!next) {
       this.current = null;
       this.egg.root.visible = false;
       this.ctx.ui.gauge(null);
-      this.ctx.anim.delay(1.2, () => (this.finished = true), this);
+      this.ctx.anim.delay(Config.mission3.endDelaySec, () => (this.finished = true), this);
       return;
     }
     // ไข่ในรังลอยขึ้นมากลางจอ
-    const w = this.waiting.shift();
-    w?.obj.removeFromParent();
-    this.current = type;
+    const obj = this.waiting.shift();
+    obj?.removeFromParent();
+    this.current = next;
     this.progress = 0;
-    this.need = Config.mission3.beatsToHatch[type];
-    this.egg.setType(type);
+    this.need = Config.mission3.beatsToHatch[next.egg];
+    this.egg.setType(next.egg, next.kind);
     this.egg.root.visible = true;
-    const s = this.L.eggScale, from = w?.obj.position.clone() ?? new THREE.Vector3(0, 0.6, 0.5), small = this.L.waitScale;
-    this.ctx.anim.tween(0.6, (k) => {
-      this.egg.root.position.set(from.x * (1 - k), lerp(from.y, this.L.eggY, easeOutBack(k)), lerp(from.z, 0.5, k));
-      this.egg.root.scale.setScalar(lerp(small, s, easeOutCubic(k)));
-    }, { tag: this });
+    this.riseFrom.copy(obj?.position ?? new THREE.Vector3(0, 0.6, 0.5));
+    this.rise = 0;
+    this.wiggle = 1;
+    this.placeEgg(0);
     this.ctx.audio.play("pop", 0.8);
+  }
+
+  /** ไข่ลอยขึ้นมาและโยกตามจังหวะ (คิดแยกกัน จึงทำท่า 67 ต่อได้ตั้งแต่ไข่ยังลอยไม่ถึง) */
+  private placeEgg(dt: number) {
+    const { eggY, eggScale, waitScale } = this.L, from = this.riseFrom, root = this.egg.root;
+    const k = (this.rise = Math.min(1, this.rise + dt / Config.mission3.riseSec)), w = (this.wiggle = Math.min(1, this.wiggle + dt / 0.22));
+    root.position.set(from.x * (1 - k), lerp(from.y, eggY, easeOutBack(k)), lerp(from.z, 0.5, k));
+    root.scale.setScalar(lerp(waitScale, eggScale, easeOutCubic(k)) * (1 + Math.sin(w * Math.PI) * 0.08));
+    root.rotation.z = Math.sin(w * Math.PI * 4) * 0.18 * (1 - w);
   }
 
   private setTrex(p: TrexPhase) {
@@ -176,6 +192,7 @@ export class Mission03Controller extends Mission {
     this.updateTrexVisual(dt);
     for (const b of this.babies) b.update(dt);
     this.egg.root.rotation.y = Math.sin((this.eggT += dt) * 1.1) * 0.3; // ส่ายช้า ๆ ไม่หมุนรอบ (ภาพไข่มีเฉพาะด้านหน้า)
+    this.placeEgg(dt);
     this.lostFlash = Math.max(0, this.lostFlash - dt);
 
     // ----- T-Rex -----
@@ -201,13 +218,12 @@ export class Mission03Controller extends Mission {
     }
 
     // ----- ท่า 67 -----
-    const canBeat = playing && this.current && this.busy <= 0 && this.phase !== "awake";
+    const canBeat = playing && this.current && this.phase !== "awake";
     if (canBeat && input.beats > 0) this.beat();
-    if (this.busy > 0) this.busy -= dt;
 
     // ----- UI -----
     if (!this.demo) {
-      this.ctx.ui.gauge(this.current ? this.progress : null, this.need, this.current ?? "normal", this.lostFlash > 0);
+      this.ctx.ui.gauge(this.current ? this.progress : null, this.need, this.current?.egg ?? "normal", this.lostFlash > 0);
       this.ctx.ui.altHands(this.current ? input.altSide : null);
       const still = clamp(1 - input.motion / (Config.input.freeze.threshold * 2), 0, 1);
       this.ctx.ui.freeze(this.phase === "awake" ? "on" : this.phase === "warn" ? "warn" : "off", still);
@@ -218,13 +234,8 @@ export class Mission03Controller extends Mission {
     this.progress++;
     const k = this.progress / this.need;
     this.egg.draw(k);
-    const base = this.egg.root.rotation.z;
-    this.ctx.anim.tween(0.22, (t) => {
-      this.egg.root.rotation.z = base + Math.sin(t * Math.PI * 4) * 0.18 * (1 - t);
-      this.egg.root.scale.setScalar(this.L.eggScale * (1 + Math.sin(t * Math.PI) * 0.08));
-    }, { tag: this });
-    const top = new THREE.Vector3(0, this.L.eggY + this.L.eggScale * 0.7, 0.8);
-    this.ctx.particles.emit("sparkle", top, { count: 5, color: this.current === "gold" ? 0xffd23f : 0xc6f06a, speed: 4, up: 2, life: 0.6, size: 0.5, spread: this.L.eggScale * 0.3 });
+    this.wiggle = 0;
+    this.ctx.particles.burst(Config.visual.fx.beat[this.current!.egg], this.eggCenter().setZ(0.8), this.L.eggScale);
     this.ctx.audio.play("beat", 1 + k * 0.8);
     if (this.progress >= this.need) this.hatch();
   }
@@ -241,35 +252,99 @@ export class Mission03Controller extends Mission {
     this.trex.setExpression("angry");
   }
 
-  private hatch() {
-    const type = this.current!;
-    this.busy = Config.mission3.nextEggDelaySec;
-    const pos = new THREE.Vector3(0, this.L.eggY + this.L.eggScale * 0.5, 0.5);
-    this.egg.root.visible = false;
-    this.ctx.audio.play("hatch");
-    this.ctx.particles.emit("shell", pos, { count: 16, color: type === "gold" ? [0xffd23f, 0xffe98a] : [0xfff3dc, 0xffffff], speed: 7, up: 4, life: 1.1, size: 0.5, spread: 0.6 });
-    this.ctx.particles.emit("star", pos, { count: 14, color: [0xffd23f, 0xffffff, 0xff9fb8], speed: 6, up: 3, life: 1, size: 0.6 });
-    this.score(Config.mission3.hatchPoints, pos, "big");
-    if (!this.demo) this.session.hatched.push(type);
+  private eggCenter() {
+    const { position: p, scale } = this.egg.root;
+    return new THREE.Vector3(p.x, p.y + scale.y * 0.5, p.z);
+  }
 
-    // ลูกไดโนกระโดดออกมาแล้วไปเข้าแถวด้านซ้าย
-    const baby = new Dino(babyStyleFor(type));
-    baby.root.scale.setScalar(0.01);
-    baby.root.position.copy(pos).setY(this.L.eggY);
+  private hatch() {
+    const hatchling = this.current!, { egg } = hatchling;
+    const c = Config.mission3, { eggScale } = this.L;
+    const pos = this.eggCenter(), from = this.egg.root.position.clone();
+    this.ctx.audio.play("hatch");
+    this.shellBurst(egg, pos, 16);
+    this.ctx.particles.burst(Config.visual.fx.hatch[egg], pos, eggScale);
+    this.score(c.hatchPoints, pos, "big");
+    if (!this.demo) this.session.hatched.push(hatchling);
+
+    // เด้งไปโชว์ตัวข้าง ๆ กลางจอว่างให้ไข่ใบต่อไปขึ้นมาเลย
+    const side = this.ctx.scene.screenToWorld(c.side.x, c.side.y + Config.visual.viewShift, 0.5), scale = eggScale * c.side.scale;
+    const baby = createBaby(hatchling);
     baby.setExpression("happy");
     this.group.add(baby.root);
     this.babies.push(baby);
-    const i = this.babies.length - 1;
-    const target = new THREE.Vector3(-this.L.width * 0.36 + (i % 6) * this.L.babyScale * 0.95, 0, 0.6 - Math.floor(i / 6) * 1.6);
+    if (!this.demo) this.ctx.anim.delay(c.side.slideSec * 0.6, () => this.ctx.ui.popup(Texts.babies[hatchling.kind], c.nameAt, `name ${egg}`), this);
+    const inShell = createHatchling(hatchling);
+    if (inShell) {
+      const stage = this.showInShell(inShell, hatchling, from, side, scale);
+      if (baby instanceof BabyPicture) baby.showAuraIn(inShell.root, 0.8, 0.08);
+      baby.root.visible = false;
+      baby.root.position.copy(side).setY(side.y + scale * 0.08);
+      this.ctx.anim.delay(c.showBabySec, () => {
+        stage.removeFromParent();
+        baby.root.visible = true;
+        if (baby instanceof BabyPicture) baby.showAura(Config.visual.babies.aura.groupReach);
+        this.shellBurst(egg, side.clone().setY(side.y + scale * 0.25), 10);
+        this.ctx.audio.play("pop", 1.2);
+        this.joinGroup(baby, scale * 0.8); // ขนาดเท่าตัวที่นั่งอยู่ในเปลือกพอดี
+      }, this);
+    } else {
+      baby.root.scale.setScalar(0.01);
+      this.ctx.anim.tween(c.side.slideSec, (k) => {
+        baby.root.position.lerpVectors(from, side, easeOutCubic(k));
+        baby.root.scale.setScalar(this.L.babyScale * easeOutBack(k));
+      }, { tag: this, onDone: () => this.joinGroup(baby, this.L.babyScale) });
+    }
+    this.nextEgg();
+  }
+
+  private shellBurst(type: EggType, pos: THREE.Vector3, count: number) {
+    const color = type === "gold" ? [0xffd23f, 0xffe98a] : type === "spotted" ? [0xbfeccb, 0x3f9a5f] : [0xfff3dc, 0xffffff];
+    this.ctx.particles.emit("shell", pos, { count, color, speed: 7, up: 4, life: 1.1, size: 0.5, spread: 0.6 });
+  }
+
+  /** ฝาเปลือกเปิดตามรอยร้าวแล้วกระเด็นไปทางขวา เปลือกครึ่งล่างพร้อมลูกไดโนที่โผล่ขึ้นมาเด้งไปทางซ้าย */
+  private showInShell({ root, baby }: NonNullable<ReturnType<typeof createHatchling>>, hatchling: Hatchling, from: THREE.Vector3, side: THREE.Vector3, scale: number) {
+    const { showBabySec, side: { slideSec } } = Config.mission3, big = this.egg.root.scale.y;
+    const stage = new THREE.Group().add(root);
+    this.hatchFx.add(stage);
+    this.ctx.anim.tween(showBabySec, (k) => {
+      const t = k * showBabySec, go = clamp((t - 0.06) / slideSec, 0, 1);
+      const pop = easeOutBack(clamp((t - 0.05) / 0.32, 0, 1)); // รอฝาเปิดก่อน หัวจะได้ไม่ทะลุฝา
+      root.position.lerpVectors(from, side, easeOutCubic(go));
+      root.position.y += Math.sin(go * Math.PI) * big * 0.25;
+      root.scale.setScalar(lerp(big, scale, easeOutCubic(go)));
+      baby.scale.set(0.9 + 0.1 * pop, 0.3 + 0.7 * pop, 1);
+      root.rotation.z = Math.sin(go * Math.PI) * 0.2 + Math.sin(k * Math.PI * 6) * 0.05 * (1 - k);
+    }, { tag: this });
+    const cap = createShellCap(hatchling);
+    if (!cap) return stage;
+    stage.add(cap);
+    const y = from.y + (cap.userData.y as number) * big;
+    this.ctx.anim.tween(0.7, (k) => {
+      cap.position.set(from.x + k * big * 1.1, y + (k * 1.9 - k * k * 1.3) * big, 0.6);
+      cap.scale.setScalar(big);
+      cap.rotation.z = -k * 2.6;
+      cap.material.opacity = clamp((1 - k) * 3, 0, 1);
+    }, { tag: this });
+    return stage;
+  }
+
+  /** กระโดดไปรวมกลุ่มกับพี่น้องทางซ้าย: แถวหน้า 3 ตัว แล้วแถวหลังเยื้องอีก 3 ตัว (ตำแหน่งบนจออยู่ใน Config.mission3.group) */
+  private joinGroup(baby: Baby, fromScale: number) {
+    const g = Config.mission3.group, s = this.L.babyScale, i = this.babies.indexOf(baby), row = Math.floor(i / g.perRow);
+    const z = g.frontZ - row * g.rowGap;
+    const target = this.ctx.scene.screenToWorld(g.left + ((i % g.perRow) - (row % 2) * 0.5) * g.gap, 0.8, z).setY(0);
     const start = baby.root.position.clone();
-    const s = this.L.babyScale;
-    this.ctx.anim.tween(0.35, (k) => baby.root.scale.setScalar(s * easeOutBack(k)), { tag: this });
     this.ctx.anim.tween(1.0, (k) => {
       baby.root.position.lerpVectors(start, target, k);
       baby.root.position.y += Math.sin(k * Math.PI) * 2.2;
-      baby.root.rotation.y = -0.4 + k * 0.6;
-    }, { delay: 0.35, tag: this, onDone: () => baby.setExpression("normal") });
-    this.ctx.anim.delay(Config.mission3.nextEggDelaySec * 0.6, () => this.nextEgg(), this);
+      baby.root.scale.setScalar(lerp(fromScale, s, k));
+      if (!(baby instanceof BabyPicture)) baby.root.rotation.y = -0.4 + k * 0.6; // ภาพเป็นแผ่น หมุนไม่ได้
+    }, { tag: this, onDone: () => {
+      baby.setExpression("normal");
+      showOff(baby, this.ctx, Config.mission3.trickEvery);
+    } });
   }
 
   private updateTrexVisual(dt: number) {

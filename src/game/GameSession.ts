@@ -1,9 +1,15 @@
 /**
  * ข้อมูลของผู้เล่นหนึ่งรอบ ส่งต่อจากภารกิจหนึ่งไปอีกภารกิจจริง
  */
-import { Config, type EggType } from "../config";
+import { Config, type BabyKind, type EggType } from "../config";
 
 export const gradeOf = (t: EggType) => Config.eggs.gradeOrder.indexOf(t);
+
+/** ไข่ที่จะฟัก และลูกไดโนที่อยู่ข้างใน */
+export interface Hatchling {
+  egg: EggType;
+  kind: BabyKind;
+}
 
 export class GameSession {
   score = 0;
@@ -12,8 +18,8 @@ export class GameSession {
   caught: EggType[] = [];
   /** ไข่ในรัง (ผลของ Mission 1 → ใช้ใน Mission 2 → ส่งต่อ Mission 3) */
   nestEggs: EggType[] = [];
-  hatched: EggType[] = [];
-  unhatched: EggType[] = [];
+  hatched: Hatchling[] = [];
+  unhatched: Hatchling[] = [];
   thievesHit = 0;
   freezeSuccess = 0;
 

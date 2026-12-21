@@ -143,7 +143,7 @@ export class UIManager {
     el.style.left = `${pos.x * 100}%`;
     el.style.top = `${pos.y * 100}%`;
     $("popups").appendChild(el);
-    setTimeout(() => el.remove(), 1000);
+    el.addEventListener("animationend", () => el.remove());
   }
 
   gauge(progress: number | null, need = 0, type: EggType = "normal", lost = false) {
@@ -199,6 +199,11 @@ export class UIManager {
   }
   resultScore(n: number) { $("res-score").textContent = String(n); }
   resultStar(i: number) { document.querySelector(`.star[data-i="${i}"]`)?.classList.add("on"); }
+  /** กลางดาวดวงที่ i บนจอ (0..1) ให้เอฟเฟกต์ 3D แตกออกมาจากหลังดาวพอดี */
+  resultStarPos(i: number) {
+    const r = document.querySelector(`.star[data-i="${i}"]`)!.getBoundingClientRect();
+    return { x: (r.left + r.width / 2) / window.innerWidth, y: (r.top + r.height / 2) / window.innerHeight };
+  }
   resultSub(t: string) { $("res-sub").textContent = t; }
   resultBar(k: number) { $("res-bar").style.width = `${Math.max(0, k * 100)}%`; }
 

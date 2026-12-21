@@ -13,7 +13,9 @@ import { Config, type EggType } from "../config";
 import { Pool, clamp, damp, easeOutBack, lerp, rand } from "../core/utils";
 import { gradeOf } from "../game/GameSession";
 import type { GestureState } from "../input/types";
-import { AimMarker, createEgg, createHammer, createNest, Dino, DINO_STYLES, nestSpots, setEgg, textSprite } from "../scene/CharacterManager";
+import { AimMarker, createEgg, createHammer, createNest, Dino, DINO_STYLES, nestSpots, setEgg } from "../scene/CharacterManager";
+import { createHero } from "../scene/HeroModel";
+import { fxSprite } from "../scene/Particles";
 import { createThiefModel, ThiefModel } from "../scene/ThiefModel";
 import { Mission, botState, type GameContext } from "./Mission";
 
@@ -38,7 +40,9 @@ export class Mission02Controller extends Mission {
   get needsHandShape() { return this.active; }
 
   private nest = createNest(1.7);
-  private hero = new Dino(DINO_STYLES.hero);
+  private hero = createHero();
+  /** พระเอกดีใจอีกกี่วินาที (หลังทุบโดน) */
+  private cheer = 0;
   private hammer = createHammer();
   private swing = 0;
   /** ท่าง้างค้อน (0..1) ตอนกำมือค้างไว้ */
@@ -83,7 +87,7 @@ export class Mission02Controller extends Mission {
         const dino = createThiefModel() ?? new Dino(DINO_STYLES.thief);
         const stars = new THREE.Group();
         for (let i = 0; i < 3; i++) {
-          const s = textSprite("★", "#ffd23f", "#8a5a00", 0.32);
+          const s = fxSprite("star", "gold", Config.visual.fx.dizzyStarSize);
           s.position.set(Math.cos((i / 3) * Math.PI * 2) * 0.4, 0, Math.sin((i / 3) * Math.PI * 2) * 0.4);
           stars.add(s);
         }
@@ -130,7 +134,8 @@ export class Mission02Controller extends Mission {
     // ยืนหลังรัง ยกสูงให้หน้าพ้นกองไข่ (ขารังบังอยู่)
     this.hero.root.position.set(0, Math.max(0, (this.nest.userData.topY as number) * this.nest.scale.y - 0.8), -2.6);
     this.hero.root.rotation.y = 0;
-    this.hero.setExpression("normal");
+    this.hero.reset();
+    this.cheer = 0;
     this.spawnT = 1.0;
     this.eggs.forEach((e) => e.obj.removeFromParent());
     const types = this.demo ? (["gold", "spotted", "spotted", "normal", "normal"] as EggType[]) : this.session.nestEggs;
@@ -230,6 +235,7 @@ export class Mission02Controller extends Mission {
       }
     }
     let worried = false;
+    let nearest: number | null = null;
     for (const t of [...this.thieves.active]) {
       t.dino.update(dt);
       // ไข่ที่ถืออยู่หันหน้าเข้ากล้องเสมอ (ภาพไข่มีเฉพาะด้านหน้า)
@@ -240,6 +246,7 @@ export class Mission02Controller extends Mission {
         if (!playing) continue;
         p.x -= t.side * this.walkSpeed * dt;
         if (Math.abs(p.x) < this.L.edge * 0.6) worried = true;
+        if (nearest === null || Math.abs(p.x) < Math.abs(nearest)) nearest = p.x;
         if (t.side * p.x <= this.L.nestEdge) this.reachNest(t);
       } else if (t.state === "steal") {
         if (t.t > 0.45) {
@@ -262,8 +269,10 @@ export class Mission02Controller extends Mission {
         if (p.y < -6 || t.t > 1.6) this.thieves.release(t);
       }
     }
-    this.hero.setExpression(worried ? "surprised" : "happy");
-    this.hero.hop = worried ? 0 : Math.abs(Math.sin(this.elapsed * 4)) * 0.12;
+    // กลัวตอนขโมยเข้าใกล้ กระโดดดีใจตอนทุบโดน นอกนั้นยืนระวังรัง
+    this.cheer = Math.max(0, this.cheer - dt);
+    this.hero.setExpression(this.cheer > 0 ? "happy" : worried ? "surprised" : "normal");
+    this.hero.lookX = nearest; // หันมองขโมยตัวที่ใกล้รังที่สุด
   }
 
   private resetSmash() {
@@ -464,6 +473,7 @@ export class Mission02Controller extends Mission {
   /** ทุบโดนขโมย t: กระเด็น + คะแนน (ถ้าถือไข่อยู่ ไข่กลับรัง) */
   private hit(t: Thief) {
     this.struck = t;
+    this.cheer = Config.visual.hero.cheerSec;
     const wasCarrying = t.carrying;
     t.state = "hit";
     t.t = 0;
@@ -476,8 +486,8 @@ export class Mission02Controller extends Mission {
     if (!this.demo) this.session.thievesHit++;
     this.ctx.audio.play("hit");
     this.ctx.scene.addShake(0.15);
-    this.ctx.particles.emit("star", hitPos, { count: 12, color: [0xffd23f, 0xffffff], speed: 6, up: 3, life: 0.8, size: 0.6 });
     this.ctx.particles.emit("puff", hitPos, { count: 6, color: 0xffffff, speed: 3, up: 1, gravity: 0, life: 0.5, size: 1, grow: 1 });
+    this.ctx.particles.burst(Config.visual.fx.smash, hitPos);
     // ตีขโมยที่กำลังหนีพร้อมไข่ → ไข่กลับรัง
     if (wasCarrying) {
       t.carrying = null;

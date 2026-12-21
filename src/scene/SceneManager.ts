@@ -5,6 +5,9 @@ import * as THREE from "three";
 import { Config } from "../config";
 import { damp } from "../core/utils";
 import { Environment } from "./Environment";
+import { auraTextures } from "./babyAura";
+import { sampleBaby } from "./BabyModel";
+import { pictures } from "./pictures";
 
 export class SceneManager {
   readonly renderer: THREE.WebGLRenderer;
@@ -162,19 +165,20 @@ export class SceneManager {
 
   /** เตรียม shader และ texture ของวัตถุทุกด่านไว้ก่อน ไม่ให้สะดุดตอนวัตถุโผล่ครั้งแรกกลางเกม */
   prewarm(groups: THREE.Object3D[]) {
-    const added = groups.filter((g) => !g.parent);
+    // ลูกไดโนยังไม่เกิดจนกว่าไข่จะฟัก เตรียมตัวอย่าง (ตัว เปลือก ฝา ออร่า) และภาพไว้เลย ไม่สะดุดตอนไข่ใบแรกแตก
+    const added = [...groups.filter((g) => !g.parent), sampleBaby()];
     this.world.add(...added);
     this.renderer.compile(this.scene, this.camera);
     this.scene.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (m?.map) this.renderer.initTexture(m.map);
     });
+    for (const t of [...Object.values(pictures.babies), ...auraTextures()]) this.renderer.initTexture(t);
     this.world.remove(...added);
   }
 
-  /** แปลงพิกัดจอ normalized (0..1, y ลง) เป็นจุดบนระนาบ z = planeZ ของ "กล้องตอนเล่น" */
-  screenToWorld(nx: number, ny: number, planeZ = 0, out = new THREE.Vector3()) {
-    const cam = this.playCamera();
+  /** แปลงพิกัดจอ normalized (0..1, y ลง) เป็นจุดบนระนาบ z = planeZ ของ "กล้องตอนเล่น" (หรือกล้องที่ระบุ เช่นหน้าสรุปผล) */
+  screenToWorld(nx: number, ny: number, planeZ = 0, out = new THREE.Vector3(), cam: THREE.PerspectiveCamera = this.playCamera()) {
     this.raycaster.setFromCamera(new THREE.Vector2(nx * 2 - 1, -(ny * 2 - 1)), cam);
     this.plane.constant = -planeZ;
     this.raycaster.ray.intersectPlane(this.plane, out);

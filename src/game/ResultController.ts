@@ -6,14 +6,16 @@ import * as THREE from "three";
 import { Config, Texts } from "../config";
 import { easeOutBack, easeOutCubic } from "../core/utils";
 import type { GameContext } from "../missions/Mission";
-import { babyStyleFor, createNest, Dino, DINO_STYLES, HatchEgg } from "../scene/CharacterManager";
+import { BabyPicture, createBaby, showOff, type Baby } from "../scene/BabyModel";
+import { createNest, HatchEgg } from "../scene/CharacterManager";
+import { createHero } from "../scene/HeroModel";
 import type { GameSession } from "./GameSession";
 
 export class ResultController {
   readonly group = new THREE.Group();
-  private hero = new Dino(DINO_STYLES.hero);
+  private hero = createHero();
   private nest = createNest(1.4);
-  private babies: Dino[] = [];
+  private babies: Baby[] = [];
   private eggs: HatchEgg[] = [];
   private t = 0;
 
@@ -30,11 +32,13 @@ export class ResultController {
     this.eggs.forEach((e) => e.root.removeFromParent());
     this.babies = [];
     this.eggs = [];
-    this.hero.root.scale.setScalar(2.4);
-    this.hero.root.position.set(0, 0, -4);
+    const h = Config.visual.hero.result;
+    this.hero.root.scale.setScalar(h.scale);
+    this.hero.root.position.set(0, h.y, h.z);
+    this.hero.reset();
     this.hero.setExpression("happy");
     this.nest.position.set(0, 0, -0.2);
-    this.nest.scale.setScalar(0.9);
+    this.nest.scale.setScalar(h.nest);
     ui.result(true);
     audio.voice("result", Texts.resultVoice);
 
@@ -45,30 +49,37 @@ export class ResultController {
     const step = 0.5;
 
     // 1) ลูกไดโนกระโดดออกมาทีละตัว
-    session.hatched.forEach((type) => {
+    session.hatched.forEach((hatchling) => {
       const k = i++;
       anim.delay(0.4 + k * step, () => {
-        const d = new Dino(babyStyleFor(type));
+        const d = createBaby(hatchling);
         d.setExpression("happy");
         d.root.position.set(0, 0.5, -0.2);
         d.root.scale.setScalar(0.01);
         this.group.add(d.root);
         this.babies.push(d);
         const target = new THREE.Vector3(x0 + k * spacing, 0, 0.8);
+        if (d instanceof BabyPicture) {
+          if (target.x > 0) d.faceLeft(); // หันเข้ากลางจอ
+          d.showAura(Config.visual.babies.aura.groupReach, { camera: scene.camera, z: h.z - 1.2 }); // แสงอยู่หลังพระเอก
+        }
         audio.play("pop", 1 + k * 0.1);
         anim.tween(0.75, (e) => {
           d.root.position.lerpVectors(new THREE.Vector3(0, 0.5, -0.2), target, easeOutCubic(e));
           d.root.position.y += Math.sin(e * Math.PI) * 2.6;
           d.root.scale.setScalar(1.55 * easeOutBack(Math.min(1, e * 1.6)));
-        }, { onDone: () => particles.emit("star", target.clone().setY(1.2), { count: 8, color: [0xffd23f, 0xffffff], speed: 3, up: 3, life: 0.7, size: 0.4 }) });
+        }, { onDone: () => {
+          particles.burst(Config.visual.fx.land, target.clone().setY(1.2));
+          showOff(d, this.ctx, Config.mission3.trickEvery);
+        } });
       });
     });
     // 2) ไข่ที่ยังไม่ฟัก = ไข่ร้าว
-    session.unhatched.forEach((type) => {
+    session.unhatched.forEach(({ egg, kind }) => {
       const k = i++;
       anim.delay(0.4 + k * step, () => {
         const e = new HatchEgg();
-        e.setType(type);
+        e.setType(egg, kind);
         e.draw(0.45);
         e.root.position.set(x0 + k * spacing, 0, 0.8);
         this.group.add(e.root);
@@ -93,7 +104,8 @@ export class ResultController {
       anim.delay(tScore + 1.6 + s * 0.55, () => {
         ui.resultStar(s);
         audio.play("star", 1 + s * 0.15);
-        particles.emit("star", new THREE.Vector3((s - 1) * 2.4, 7.5, 2), { count: 16, color: [0xffd23f, 0xfff1a8], speed: 6, up: 3, life: 1, size: 0.6 });
+        const at = ui.resultStarPos(s);
+        particles.burst(Config.visual.fx.resultStar, scene.screenToWorld(at.x, at.y, 2, undefined, scene.camera));
         if (s === stars - 1) {
           audio.play("cheer");
           particles.emit("confetti", new THREE.Vector3(0, 8, 2), { count: 60, color: [0xff6b6b, 0xffd23f, 0x6ad0ff, 0x8be08a, 0xd59cff], speed: 9, up: 6, gravity: 5, life: 2.2, size: 0.35, spread: 4 });
@@ -105,10 +117,9 @@ export class ResultController {
   update(dt: number) {
     this.t += dt;
     this.hero.update(dt);
-    this.hero.hop = Math.abs(Math.sin(this.t * 4)) * 0.2;
     this.babies.forEach((b, i) => {
       b.update(dt);
-      b.hop = Math.max(0, Math.sin(this.t * 5 + i * 0.7)) * 0.3;
+      b.hop = Math.max(0, Math.sin(this.t * 5 + i * 0.7)) * (b instanceof BabyPicture ? 0.1 : 0.3); // ตัวแบบภาพมีท่าประจำตัวอยู่แล้ว
     });
     this.ctx.ui.resultBar(1 - this.t / Config.flow.resultSec);
   }

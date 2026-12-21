@@ -115,13 +115,17 @@ src/
     SceneManager.ts             Renderer, กล้อง, แสง, แปลงพิกัดจอ ↔ 3D
     Environment.ts              เกาะ: ป่า ต้นไม้ น้ำตก แม่น้ำ ภูเขาไฟ หน้าผา เมฆ
     CharacterManager.ts         ไดโน (หายใจ กะพริบตา เดิน กระโดด ดีใจ ตกใจ หลับ), ไข่, ตะกร้า, รัง, ค้อน
-    pictures.ts                 ภาพ PNG ของตะกร้า รัง ไข่ 3 แบบ (วาดเป็นชั้นให้ไข่อยู่ข้างใน)
+    pictures.ts                 ภาพตะกร้า รัง ไข่ 3 แบบ ลูกไดโน (วาดเป็นชั้นให้ไข่อยู่ข้างใน)
+    BabyModel.ts                ลูกไดโน 9 พันธุ์ (ไข่สีละ 3): นั่งในเปลือก, ฝาเปลือกกระเด็น, ยืนเข้ากลุ่ม
+    babyTricks.ts               ท่าประจำตัวของลูกไดโนแต่ละพันธุ์
+    babyAura.ts                 ออร่ารอบลูกไดโน: แสงบอกสีไข่ ชิ้นที่ลอยรอบตัวบอกพันธุ์
     Particles.ts                Particle แบบ Object Pool
   core/
     AnimationManager.ts         tween ตามเวลาเกม (หยุด/เร่งได้)
     AudioManager.ts             SFX สังเคราะห์ + เพลง + เสียงพากย์ไทย (TTS ชั่วคราว)
   ui/
     UIManager.ts, style.css     HUD/Overlay ตามภาพคอนเซปต์
+    LoadingScreen.ts            หน้าโหลด (หน้าตาอยู่ใน index.html)
     DebugOverlay.ts
 ```
 

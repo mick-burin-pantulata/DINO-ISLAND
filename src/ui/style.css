@@ -143,6 +143,12 @@ html, body {
 #popups .pop { position: absolute; transform: translate(-50%, -50%); font-weight: 700; font-size: calc(var(--u) * 3.2); color: #fff; -webkit-text-stroke: calc(var(--u) * 0.35) var(--brown); paint-order: stroke fill; animation: floatUp 1s ease-out forwards; white-space: nowrap; }
 #popups .pop.gold { color: var(--gold); font-size: calc(var(--u) * 4.2); }
 #popups .pop.bad { color: #ff8a6a; }
+/* ชื่อพันธุ์ที่ฟักออกมา สีตามไข่: ค้างให้อ่านทันก่อนจาง */
+#popups .pop.name { font-size: calc(var(--u) * 4.6); animation: nameUp 1.5s ease-out forwards; }
+#popups .pop.name.normal { color: #bdeeff; }
+#popups .pop.name.spotted { color: #a9f5b4; }
+#popups .pop.name.gold { color: var(--gold); }
+@keyframes nameUp { 0% { opacity: 0; transform: translate(-50%, -30%) scale(0.5); } 14% { opacity: 1; transform: translate(-50%, -55%) scale(1.12); } 24% { transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; transform: translate(-50%, -65%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -100%) scale(1); } }
 #popups .pop.big { font-size: calc(var(--u) * 5); color: #c6f06a; -webkit-text-stroke-color: var(--green-d); }
 @keyframes floatUp { 0% { opacity: 0; transform: translate(-50%, -20%) scale(0.5); } 20% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); } 100% { opacity: 0; transform: translate(-50%, -200%) scale(1); } }
 
@@ -175,9 +181,10 @@ body.detecting .zone { animation: pulse 0.5s ease-in-out infinite alternate; }
 #result { position: absolute; left: 50%; top: calc(var(--u) * 3); transform: translateX(-50%); text-align: center; }
 .res-title { white-space: nowrap; font-size: calc(var(--u) * 4.4); font-weight: 700; color: #fff; -webkit-text-stroke: calc(var(--u) * 0.45) var(--green-d); paint-order: stroke fill; text-shadow: 0 0.8vmin 0 rgba(0,0,0,0.15); animation: pop-in 0.5s ease; }
 .res-stars { display: flex; justify-content: center; gap: calc(var(--u) * 2); margin: calc(var(--u) * 1) 0; }
-.star { width: calc(var(--u) * 7.5); height: calc(var(--u) * 7.5); background: rgba(255,255,255,0.55); clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); transform: scale(0.85); }
+/* ดาวอ้วนมุมมนแบบเดียวกับดาวในฉาก (fxTex() ใน Particles.ts) เปลี่ยนทรง/สีต้องแก้ทั้งสองที่ */
+.star { width: calc(var(--u) * 8.5); height: calc(var(--u) * 8.5); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 14 224 224'%3E%3Cg opacity='.55' stroke-linejoin='round'%3E%3Cpolygon points='128,46 156,90 206,103 173,143 176,194 128,175 80,194 83,143 50,103 100,90' stroke='%23a08a70' stroke-width='60'/%3E%3Cpolygon points='128,46 156,90 206,103 173,143 176,194 128,175 80,194 83,143 50,103 100,90' fill='%23fffdf2' stroke='%23fffdf2' stroke-width='38'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; transform: scale(0.85); }
 .star:nth-child(2) { transform: translateY(-1.5vmin) scale(1); }
-.star.on { background: linear-gradient(180deg, #fff3a0, #ffc928 55%, #f49a00); animation: starPop 0.6s cubic-bezier(0.2, 1.8, 0.4, 1); filter: drop-shadow(0 0 1.5vmin rgba(255, 200, 40, 0.9)); }
+.star.on { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='16 14 224 224'%3E%3ClinearGradient id='b' gradientUnits='userSpaceOnUse' x1='0' y1='28' x2='0' y2='223'%3E%3Cstop stop-color='%23fff3a6'/%3E%3Cstop offset='.42' stop-color='%23ffcb2e'/%3E%3Cstop offset='1' stop-color='%23ff9d0a'/%3E%3C/linearGradient%3E%3Cg stroke-linejoin='round'%3E%3Cpolygon points='128,46 156,90 206,103 173,143 176,194 128,175 80,194 83,143 50,103 100,90' stroke='%23b35a00' stroke-width='60'/%3E%3Cpolygon points='128,46 156,90 206,103 173,143 176,194 128,175 80,194 83,143 50,103 100,90' fill='url(%23b)' stroke='url(%23b)' stroke-width='38'/%3E%3C/g%3E%3Cg fill='%23fff' fill-opacity='.85'%3E%3Cellipse cx='98' cy='98' rx='25' ry='12' transform='rotate(-45 98 98)'/%3E%3Ccircle cx='73' cy='125' r='7'/%3E%3C/g%3E%3C/svg%3E"); animation: starPop 0.6s cubic-bezier(0.2, 1.8, 0.4, 1); filter: drop-shadow(0 0 1.5vmin rgba(255, 200, 40, 0.9)); }
 @keyframes starPop { from { transform: scale(0) rotate(-90deg); } }
 .res-score { display: inline-flex; align-items: baseline; gap: calc(var(--u) * 1.2); background: var(--cream); border-radius: 999px; padding: calc(var(--u) * 0.6) calc(var(--u) * 3); border: calc(var(--u) * 0.3) solid #fff; box-shadow: var(--shadow); font-size: calc(var(--u) * 2); }
 .res-score b { font-size: calc(var(--u) * 5); }

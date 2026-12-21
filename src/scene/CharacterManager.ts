@@ -4,7 +4,7 @@
  * (Step 4 ของแผน: เปลี่ยนเป็นโมเดลจริงได้โดยแก้ไฟล์นี้)
  */
 import * as THREE from "three";
-import { Config, type EggType } from "../config";
+import { Config, type BabyKind, type EggType } from "../config";
 import { rand } from "../core/utils";
 import { blobShadow, canvasTexture, matte, shadowAll, toy, unlit } from "./materials";
 import { LAYER, pictureHolder, pictures, pileLayout } from "./pictures";
@@ -340,6 +340,21 @@ export class Dino {
 
 /** รูปทรงไข่: ด้านบนเรียวกว่าด้านล่าง ขนาดสูง 1 หน่วย กว้าง EGG_WIDTH */
 export const EGG_WIDTH = 0.81;
+/** ครึ่งความกว้างของไข่ที่ความสูง y (0 = ก้น, 1 = ยอด) */
+export const eggHalf = (y: number) => {
+  const s = 2 * y - 1;
+  return Math.sqrt(Math.max(0, 1 - s * s)) * (1 - 0.14 * s) * (EGG_WIDTH / 2);
+};
+
+/** แนวที่เปลือกแตก ในพิกัดของไข่สูง 1 หน่วย (x = 0 กลางไข่, y = 0 ก้นไข่) ตรงกับขอบหยักของเปลือกในภาพลูกไดโนที่จะฟักจากไข่นี้ */
+export function crackLine(kind: BabyKind): THREE.Vector2[] {
+  const line = Config.visual.babies.rim[kind].map(([x, y]) => new THREE.Vector2(x - 0.5, y).multiplyScalar(EGG_WIDTH)); // เปลือกในภาพกว้างเท่าไข่
+  // ปลายสองข้างจรดขอบไข่พอดี
+  line[0].x = -eggHalf(line[0].y);
+  line[line.length - 1].x = eggHalf(line[line.length - 1].y);
+  return line;
+}
+
 let eggGeo: THREE.BufferGeometry | null = null;
 export function eggGeometry() {
   if (eggGeo) return eggGeo;
@@ -347,7 +362,7 @@ export function eggGeometry() {
   for (let i = 0; i <= 32; i++) {
     const a = -Math.PI / 2 + (i / 32) * Math.PI;
     const y = Math.sin(a);
-    pts.push(new THREE.Vector2(Math.max(0.0001, Math.cos(a) * (1 - 0.14 * y) * (EGG_WIDTH / 2)), y * 0.5));
+    pts.push(new THREE.Vector2(Math.max(0.0001, eggHalf((y + 1) / 2)), y * 0.5));
   }
   eggGeo = new THREE.LatheGeometry(pts, 40);
   eggGeo.computeVertexNormals();
@@ -411,13 +426,14 @@ export function setEgg(egg: THREE.Object3D, type: EggType, inside = false) {
   egg.userData.type = type;
 }
 
-/** ไข่สำหรับฟัก (Mission 3) มีรอยร้าวที่วาดเพิ่มได้ */
+/** ไข่สำหรับฟัก (Mission 3) มีรอยร้าวหยัก \/\/\/ ที่ลามจากกลางไข่ออกไปสองข้าง */
 export class HatchEgg {
   readonly root = new THREE.Group();
   readonly mesh: THREE.Mesh;
   private canvas = document.createElement("canvas");
   private tex: THREE.CanvasTexture;
-  private cracks: { x: number; y: number }[][] = [];
+  /** แนวรอยร้าวบน canvas (x วัดจากกลางไข่) */
+  private crack: { x: number; y: number }[] = [];
   type: EggType = "normal";
 
   constructor() {
@@ -442,27 +458,14 @@ export class HatchEgg {
     return this;
   }
 
-  setType(type: EggType) {
+  /** kind = ลูกไดโนที่จะฟักออกมา (รอยร้าวตรงกับขอบเปลือกของพันธุ์นั้น) */
+  setType(type: EggType, kind: BabyKind) {
     this.type = type;
-    this.cracks = [];
-    // สร้างเส้นรอยร้าวไว้ล่วงหน้า แล้วค่อยเผยทีละเส้น: เส้นแรกอยู่กลางไข่ เส้นต่อไปแตกแขนงจากเส้นเดิม
-    const h = this.canvas.height, mid = this.canvas.width / 2;
-    const inside = (x: number, y: number) => Math.hypot((x - mid) / (mid * 0.66), (y - h * 0.52) / (h * 0.38)) < 1;
-    for (let i = 0; i < 14; i++) {
-      const from = i ? this.cracks[Math.floor(rand(0, i))] : null;
-      let { x, y } = from ? from[Math.floor(rand(1, from.length))] : { x: mid - 70, y: h * 0.42 };
-      let dir = i ? rand(0, Math.PI * 2) : 0.25;
-      if (!inside(x + Math.cos(dir) * 90, y + Math.sin(dir) * 90)) dir = Math.atan2(h * 0.5 - y, mid - x) + rand(-0.7, 0.7);
-      const pts = [{ x, y }];
-      const n = i ? 3 + Math.floor(Math.random() * 2) : 5;
-      for (let k = 0; k < n; k++) {
-        const a = dir + (k % 2 ? 0.75 : -0.75) + rand(-0.2, 0.2), d = rand(22, 38);
-        x += Math.cos(a) * d;
-        y += Math.sin(a) * d;
-        pts.push({ x, y });
-      }
-      this.cracks.push(pts);
-    }
+    const { width: w, height: h } = this.canvas;
+    const wrap = (v: number) => Math.asin(Math.min(1, Math.max(-1, v)));
+    this.crack = crackLine(kind).map((p) => pictures.eggs
+      ? { x: p.x * w, y: (1 - p.y) * h }
+      : { x: (wrap(p.x / eggHalf(p.y)) / (Math.PI * 2)) * w, y: (0.5 - wrap(2 * p.y - 1) / Math.PI) * h }); // ไข่ 3D เดิม: ลายพันรอบใบ
     const m = this.mesh.material;
     if (m instanceof THREE.MeshPhysicalMaterial) {
       m.metalness = type === "gold" ? 0.55 : 0;
@@ -478,17 +481,26 @@ export class HatchEgg {
     const t = this.type;
     if (pictures.eggs) g.drawImage(pictures.eggs[t].image as CanvasImageSource, 0, 0, 512, 512);
     else this.paintShell(g, t);
-    const shown = Math.floor(progress * this.cracks.length + 0.001);
+    const c = Config.visual.crack;
+    const open = Math.min(1, progress * 1.15); // รอยร้าวครบทั้งแนวตั้งแต่จังหวะก่อนสุดท้าย
+    const reach = open * -this.crack[0].x, width = c.widthMin + (c.widthMax - c.widthMin) * open;
     g.lineCap = g.lineJoin = "round";
-    // เส้นสว่างเยื้องลงล่าง + เส้นเข้ม = รอยร้าวดูลึกลงไปในเปลือก
-    for (const [color, width, off] of [["rgba(255,255,255,0.55)", 8, 4], [t === "gold" ? "#6b3a00" : "#5a3d2b", 6, 0]] as const) {
-      g.strokeStyle = color;
-      g.lineWidth = width;
-      for (const c of this.cracks.slice(0, shown)) {
+    // กลางไข่: ภาพไข่อยู่กลาง canvas · ไข่ 3D เดิมอยู่ที่รอยต่อซ้าย-ขวา จึงต้องวาดสองฝั่ง
+    for (const mid of open ? (pictures.eggs ? [256] : [0, 512]) : []) {
+      g.save();
+      g.beginPath();
+      g.rect(mid - reach, 0, reach * 2, this.canvas.height);
+      g.clip();
+      g.translate(mid, 0);
+      // เส้นสว่างเยื้องลงล่าง = ความหนาของเปลือก, เส้นเข้ม = ร่องที่แตก
+      for (const [color, w, off] of [["rgba(255,255,255,0.75)", width, width * 0.7], [c.color[t], width, 0]] as const) {
+        g.strokeStyle = color;
+        g.lineWidth = w;
         g.beginPath();
-        for (const p of c) g.lineTo(p.x + off / 2, p.y + off);
+        for (const p of this.crack) g.lineTo(p.x, p.y + off);
         g.stroke();
       }
+      g.restore();
     }
     this.tex.needsUpdate = true;
   }

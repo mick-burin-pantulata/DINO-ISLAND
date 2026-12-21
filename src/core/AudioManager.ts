@@ -8,7 +8,8 @@ import { Config } from "../config";
 export type Sfx =
   | "catch" | "catchSpotted" | "catchGold" | "combo" | "miss" | "lava" | "burn"
   | "hit" | "whiff" | "steal" | "beat" | "hatch" | "warn" | "roar" | "freezeOk"
-  | "count" | "go" | "star" | "cheer" | "pop" | "detect" | "clear" | "tick";
+  | "count" | "go" | "star" | "cheer" | "pop" | "detect" | "clear" | "tick"
+  | "chirp";
 
 /** ใส่ path ไฟล์เสียงพากย์จริงตาม key ได้ที่นี่ เช่น { m1: "./audio/vo_m1.mp3" } */
 export const VOICE_FILES: Record<string, string> = {};
@@ -107,6 +108,7 @@ export class AudioManager {
       case "star": this.tone(1047 * pitch, 0.3, "triangle", 0.25); this.tone(1568 * pitch, 0.3, "sine", 0.15, 0.05); break;
       case "cheer": for (let i = 0; i < 6; i++) this.noise(0.25, 0.12, 2500 + i * 300, i * 0.08, "bandpass"); [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.3, "triangle", 0.2, 0.1 + i * 0.1)); break;
       case "pop": this.tone(500 * pitch, 0.08, "sine", 0.25, 0, 900 * pitch); break;
+      case "chirp": this.tone(620 * pitch, 0.12, "triangle", 0.24, 0, 980 * pitch); this.tone(980 * pitch, 0.16, "triangle", 0.2, 0.12, 760 * pitch); break;
       case "detect": this.tone(523, 0.12, "sine", 0.2); this.tone(784, 0.18, "sine", 0.2, 0.1); break;
       case "clear": [659, 784, 1047, 1319, 1568].forEach((f, i) => this.tone(f, 0.25, "triangle", 0.22, i * 0.09)); break;
       case "tick": this.tone(1500, 0.04, "square", 0.06); break;

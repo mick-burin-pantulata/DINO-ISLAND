@@ -7,7 +7,8 @@ import { Config, type EggType } from "../config";
 import { Pool, clamp, damp, lerp, rand } from "../core/utils";
 import { GameSession, gradeOf } from "../game/GameSession";
 import type { GestureState } from "../input/types";
-import { createBasket, createEgg, createLavaRock, Dino, DINO_STYLES, EGG_WIDTH, setEgg } from "../scene/CharacterManager";
+import { createBasket, createEgg, createLavaRock, EGG_WIDTH, setEgg } from "../scene/CharacterManager";
+import { createHero } from "../scene/HeroModel";
 import { LAYER, pileLayout } from "../scene/pictures";
 import { Mission, botState, type GameContext } from "./Mission";
 
@@ -33,7 +34,9 @@ export class Mission01Controller extends Mission {
   readonly duration = Config.mission1.durationSec;
 
   private basket = createBasket();
-  private hero = new Dino(DINO_STYLES.hero);
+  private hero = createHero();
+  /** พระเอกยังดีใจที่รับไข่ได้อีกกี่วินาที */
+  private cheer = 0;
   private eggPool: Pool<Faller>;
   private lavaPool: Pool<Faller>;
   private spawnT = 0;
@@ -119,7 +122,8 @@ export class Mission01Controller extends Mission {
     this.hero.root.scale.setScalar(heroScale * 0.9);
     this.hero.root.position.set(this.L.minX - heroScale * 0.3, 0, -2.5);
     this.hero.root.rotation.y = 0.5;
-    this.hero.setExpression("happy");
+    this.hero.reset();
+    this.cheer = 0;
   }
 
   protected onExit() {
@@ -165,8 +169,12 @@ export class Mission01Controller extends Mission {
 
   protected onUpdate(dt: number, input: GestureState, playing: boolean) {
     const c = Config.mission1, L = this.L;
+    // พระเอกมองตามตะกร้า ดีใจตอนรับไข่ได้ ตกใจตอนตะกร้าไหม้
+    this.cheer = Math.max(0, this.cheer - dt);
+    const cheering = this.cheer > 0 && this.stun <= 0;
+    this.hero.setExpression(this.stun > 0 ? "surprised" : cheering ? "happy" : "normal");
+    this.hero.lookX = this.basketX;
     this.hero.update(dt);
-    this.hero.hop = Math.abs(Math.sin(this.elapsed * 5)) * 0.15;
 
     // ----- ตะกร้าตามมือ (เฉลี่ยมือที่มองเห็น) -----
     const vis = input.hands.filter((h) => h.visible);
@@ -262,13 +270,12 @@ export class Mission01Controller extends Mission {
     }
     const slot = this.pickSlot(type);
     this.dropIn(f, slot, () => {
+      this.cheer = Config.visual.hero.cheerSec;
       if (slot >= 0) {
         setEgg(this.pile[slot].obj, type, true);
         this.pile[slot].obj.visible = true;
       }
-      const col = type === "gold" ? [0xffd23f, 0xfff1a8] : type === "spotted" ? [0x8be08a, 0xffffff] : [0xffffff, 0xfff3dc];
-      const top = new THREE.Vector3(this.basketX, this.L.catchY + 0.6, 0.5);
-      this.ctx.particles.emit(type === "gold" ? "star" : "sparkle", top, { count: type === "gold" ? 16 : 10, color: col, speed: 4, up: 3, life: 0.8, size: type === "gold" ? 0.55 : 0.45 });
+      this.ctx.particles.burst(Config.visual.fx.catch[type], new THREE.Vector3(this.basketX, this.L.catchY + 0.6, 0.5));
     });
   }
 
@@ -320,7 +327,7 @@ export class Mission01Controller extends Mission {
     this.ctx.audio.play("burn");
     this.ctx.scene.addShake(0.35);
     this.ctx.particles.emit("puff", at, { count: 14, color: [0x5a4a44, 0x8a7a70], speed: 3, up: 3, gravity: -1, life: 1.1, size: 1, grow: 1.4 });
-    this.ctx.particles.emit("sparkle", at, { count: 14, color: [0xff7a2a, 0xffc040], speed: 5, up: 3, life: 0.6, size: 0.5 });
+    this.ctx.particles.burst(Config.visual.fx.lava, at);
     this.ctx.ui.popup("ร้อน!", this.ctx.scene.worldToScreen(at), "bad");
   }
 
